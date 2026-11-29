@@ -14,9 +14,9 @@ function render(){const input=$('homeGlobalSearch'),box=$('homeSearchResults');i
 
 function ensureUnchecked(){
  const nav=$('reportsChecksNav'),parent=$('reportsChecks');if(!nav||!parent)return false;if($('homeUncheckedDrivers'))return true;
- const btn=document.createElement('button');btn.type='button';btn.dataset.open='homeUncheckedDrivers';btn.textContent='Drivers Never Checked';nav.appendChild(btn);
+ const btn=document.createElement('button');btn.type='button';btn.dataset.open='homeUncheckedDrivers';btn.textContent='Driver Last Checks';nav.appendChild(btn);
  const section=document.createElement('section');section.id='homeUncheckedDrivers';section.className='section';
- section.innerHTML='<button class="backBtn" data-open="reportsChecks">← Back</button><h2>Drivers Never Checked</h2><div class="panel"><p>Latest check dates from the shared Employees sheet.</p><div id="homeUncheckedCount" aria-live="polite"></div><select class="field" id="homeUncheckedDepot" aria-label="Filter by depot"><option value="">All depots</option></select><input class="field" id="homeUncheckedQuery" type="search" placeholder="Search name or employee number"><button id="homeUncheckedRefresh" type="button">Refresh from Google Sheets</button><div id="homeUncheckedResults" aria-live="polite"></div></div>';
+ section.innerHTML='<button class="backBtn" data-open="reportsChecks">← Back</button><h2>Driver Last Checks</h2><div class="panel"><p>Latest check dates from the shared Employees sheet.</p><div id="homeUncheckedCount" aria-live="polite"></div><select class="field" id="homeUncheckedDepot" aria-label="Filter by depot"><option value="">All depots</option></select><input class="field" id="homeUncheckedQuery" type="search" placeholder="Search name or employee number"><label for="driverCheckStatus">Check status</label><select class="field" id="driverCheckStatus"><option value="all">All drivers</option><option value="never">Never checked</option><option value="checked">Previously checked</option><option value="range">Last checked within date range</option></select><div id="driverCheckDates" hidden><label for="driverCheckFrom">From</label><input class="field" id="driverCheckFrom" type="date"><label for="driverCheckTo">To</label><input class="field" id="driverCheckTo" type="date"></div><label for="driverCheckSort">Sort by</label><select class="field" id="driverCheckSort"><option value="name">Driver name (A–Z)</option><option value="oldest">Oldest checked first</option><option value="newest">Most recently checked first</option></select><button type="button" id="driverCheckReset">Clear filters</button><button id="homeUncheckedRefresh" type="button">Refresh from Google Sheets</button><div id="homeUncheckedResults" aria-live="polite"></div></div>';
  parent.insertAdjacentElement('afterend',section);
  const normalize=v=>norm(v).normalize('NFKC').replace(/\s+/g,' ');
  const number=v=>String(v??'').trim().replace(/^0+(?=\d)/,'');
@@ -41,11 +41,26 @@ function ensureUnchecked(){
   const opts=['<option value="">All depots</option>',...depots.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>')].join('');
   if(select.dataset.options!==opts){select.innerHTML=opts;select.dataset.options=opts;select.value=selected;}
   const unique=[...new Map(roster.map(e=>[number(e.employeeNumber),e])).values()];
-  const list=unique.filter(e=>!e.lastChecked).sort((a,b)=>a.name.localeCompare(b.name));
+  const status=$('driverCheckStatus').value,from=$('driverCheckFrom').value,to=$('driverCheckTo').value,sort=$('driverCheckSort').value;
+  $('driverCheckDates').hidden=status!=='range';
   const query=normalize($('homeUncheckedQuery').value);
-  const visible=list.filter(e=>(!select.value||e.depot===select.value)&&(!query||normalize(e.name).includes(query)||normalize(e.employeeNumber).includes(query)));
-  count.textContent=list.length+' never checked • '+(unique.length-list.length)+' checked • '+unique.length+' employees compared';
-  box.innerHTML=(error?'<p>'+esc(error)+' — showing last successful comparison.</p>':'')+'<p>'+visible.length+' matching results • Employees sheet only</p>'+(visible.map(e=>'<div class="homeDriverResult"><b>'+esc(e.name)+'</b><small>Employee '+esc(e.employeeNumber)+' • '+esc(e.depot||'Depot not recorded')+'</small></div>').join('')||'<p>No matching drivers.</p>');
+  const depotRows=unique.filter(e=>!select.value||e.depot===select.value);
+  const never=depotRows.filter(e=>!e.lastChecked).length;
+  count.textContent=depotRows.length+' drivers • '+(depotRows.length-never)+' checked • '+never+' never checked';
+  if(status==='range'&&from&&to&&from>to){box.textContent='The From date must be on or before the To date.';return;}
+  const visible=depotRows.filter(e=>{
+   if(query&&!normalize(e.name).includes(query)&&!normalize(e.employeeNumber).includes(query))return false;
+   if(status==='never')return !e.lastChecked;
+   if(status==='checked')return !!e.lastChecked;
+   if(status==='range')return !!e.lastChecked&&(!from||e.lastChecked>=from)&&(!to||e.lastChecked<=to);
+   return true;
+  }).sort((a,b)=>{
+   if(sort==='oldest'&&a.lastChecked!==b.lastChecked)return a.lastChecked.localeCompare(b.lastChecked);
+   if(sort==='newest'&&a.lastChecked!==b.lastChecked)return b.lastChecked.localeCompare(a.lastChecked);
+   return a.name.localeCompare(b.name);
+  });
+  const displayDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):d;
+  box.innerHTML=(error?'<p>'+esc(error)+' — showing last successful comparison.</p>':'')+'<p>'+visible.length+' matching drivers • Employees sheet only</p>'+(visible.map(e=>'<div class="homeDriverResult '+(e.lastChecked?'clear':'')+'"><b>'+esc(e.name)+'</b><small>Employee '+esc(e.employeeNumber)+' • '+esc(e.depot||'Depot not recorded')+'</small><div class="homeDriverStatus" style="color:'+(e.lastChecked?'#6fd0a4':'#ffbf66')+'">'+(e.lastChecked?'Last checked: '+esc(displayDate(e.lastChecked)):'Never checked')+'</div></div>').join('')||'<p>No matching drivers.</p>');
  }
  async function getSheet(sheet){
   const url=WEB_APP_URL+(WEB_APP_URL.includes('?')?'&':'?')+'sheet='+encodeURIComponent(sheet)+'&_='+Date.now();
@@ -55,6 +70,8 @@ function ensureUnchecked(){
  async function refresh(){if(busy)return;busy=true;error='';$('homeUncheckedRefresh').disabled=true;renderUnchecked();try{const nextRoster=parseEmployees(await getSheet('Employees'));if(!nextRoster.length)throw Error('No employee records could be parsed');roster=nextRoster;}catch(e){error='Google Sheets comparison failed: '+e.message;}finally{busy=false;$('homeUncheckedRefresh').disabled=false;renderUnchecked();}}
  btn.addEventListener('click',refresh);
  $('homeUncheckedRefresh').onclick=refresh;$('homeUncheckedDepot').onchange=renderUnchecked;$('homeUncheckedQuery').oninput=renderUnchecked;
+ ['driverCheckStatus','driverCheckFrom','driverCheckTo','driverCheckSort'].forEach(id=>$(id).onchange=renderUnchecked);
+ $('driverCheckReset').onclick=()=>{ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';$('driverCheckStatus').value='all';$('driverCheckFrom').value='';$('driverCheckTo').value='';$('driverCheckSort').value='name';renderUnchecked(); };
  setInterval(()=>{if(section.classList.contains('active')&&!document.hidden)refresh();},30000);
  return true;
 }
