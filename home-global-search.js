@@ -49,10 +49,14 @@ function ensureUnchecked(){
   const box=$('homeUncheckedResults'),count=$('homeUncheckedCount'),select=$('homeUncheckedDepot');
   if(!roster){count.textContent=busy?'Loading employee check dates…':error||'Open to load records.';box.textContent='';return;}
   if(!roster.length){count.textContent='No employee records could be read. Check Employees sheet columns.';box.textContent='';return;}
-  const selected=select.value,depots=[...new Set(roster.map(e=>e.depot).filter(Boolean))].sort();
+  let inspector='';try{inspector=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
+  const restricted=['a duncan','ali duncan','alan duncan'].includes(normalize(inspector).replace(/\./g,''));
+  const allowed=new Set(['arbroath','perth','blairgowrie','forfar']);
+  const scoped=restricted?roster.filter(e=>allowed.has(normalize(e.depot))):roster;
+  const selected=select.value,depots=[...new Set(scoped.map(e=>e.depot).filter(Boolean))].sort();
   const opts=['<option value="">All depots</option>',...depots.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>')].join('');
-  if(select.dataset.options!==opts){select.innerHTML=opts;select.dataset.options=opts;select.value=selected;}
-  const unique=[...new Map(roster.map(e=>[number(e.employeeNumber),e])).values()];
+  if(select.dataset.options!==opts){select.innerHTML=opts;select.dataset.options=opts;select.value=depots.includes(selected)?selected:'';}
+  const unique=[...new Map(scoped.map(e=>[number(e.employeeNumber),e])).values()];
   const status=$('driverCheckStatus').value,from=$('driverCheckFrom').value,to=$('driverCheckTo').value,sort=$('driverCheckSort').value;
   $('driverCheckDates').hidden=status!=='range';
   const query=normalize($('homeUncheckedQuery').value);
@@ -80,7 +84,9 @@ function ensureUnchecked(){
   const json=await response.json();if(!Array.isArray(json.data))throw Error(sheet+' did not return a valid list');return json.data;
  }
  async function refresh(){if(busy)return;busy=true;error='';$('homeUncheckedRefresh').disabled=true;renderUnchecked();try{const nextRoster=parseEmployees(await getSheet('Employees'));if(!nextRoster.length)throw Error('No employee records could be parsed');roster=nextRoster;}catch(e){error='Google Sheets comparison failed: '+e.message;}finally{busy=false;$('homeUncheckedRefresh').disabled=false;renderUnchecked();}}
- document.addEventListener('click',e=>{if(e.target.closest('[data-open="homeUncheckedDrivers"]'))refresh();});
+ document.addEventListener('click',e=>{if(e.target.closest('[data-open="homeUncheckedDrivers"]')){renderUnchecked();refresh();}});
+ document.addEventListener('inspector-hub-login-change',()=>{ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';renderUnchecked();});
+ window.addEventListener('storage',e=>{if(e.key==='activeInspector'){ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';renderUnchecked();}});
  $('homeUncheckedRefresh').onclick=refresh;$('homeUncheckedDepot').onchange=renderUnchecked;$('homeUncheckedQuery').oninput=renderUnchecked;
  ['driverCheckStatus','driverCheckFrom','driverCheckTo','driverCheckSort'].forEach(id=>$(id).onchange=renderUnchecked);
  $('driverCheckReset').onclick=()=>{ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';$('driverCheckStatus').value='all';$('driverCheckFrom').value='';$('driverCheckTo').value='';$('driverCheckSort').value='name';renderUnchecked(); };
