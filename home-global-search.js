@@ -12,6 +12,18 @@ function detailsHtml(h){const items=[];h.checks.slice().reverse().forEach(r=>{co
 function render(){const input=$('homeGlobalSearch'),box=$('homeSearchResults');if(!input||!box)return;const q=norm(input.value);if(!q){box.classList.remove('show');box.innerHTML='';return;}const matches=employees().filter(e=>norm(e.name).includes(q)||norm(e.employeeNumber).includes(q)).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,20);if(!matches.length){box.innerHTML='<div class="homeSearchEmpty">No matching driver found.</div>';box.classList.add('show');return;}box.innerHTML=matches.map((e,i)=>{const h=driverHistory(e.name),count=h.checks.length;return `<div class="homeDriverResult ${h.cls}"><b>${esc(e.name||'Unknown driver')}</b><small>Employee ${esc(e.employeeNumber||'-')}${e.depot?' • '+esc(e.depot):''}</small><div class="homeDriverStatus">${h.text}</div><small>${esc(h.sub)}</small>${count?`<button type="button" class="homeDriverExpand" data-expand-driver="${i}">SHOW REPORT DETAILS</button><div class="homeDriverDetails" id="homeDriverDetails${i}">${detailsHtml(h)}</div>`:''}</div>`;}).join('');box.classList.add('show');box.querySelectorAll('[data-expand-driver]').forEach(btn=>btn.onclick=()=>{const d=$('homeDriverDetails'+btn.dataset.expandDriver),open=d?.classList.toggle('show');btn.textContent=open?'HIDE REPORT DETAILS':'SHOW REPORT DETAILS';});}
 
 
+function ensureReportShortcuts(){
+ const nav=$('home')?.querySelector('.nav');if(!nav)return false;
+ const folder=nav.querySelector('button[data-open="reportsChecks"]');if(!folder)return false;
+ let anchor=folder;
+ for(const [id,label,icon] of [['coverage','Service Coverage','🗺'],['homeUncheckedDrivers','Driver Last Checks','📋']]){
+  if(!$(id))continue;
+  let button=nav.querySelector('button[data-home-report-shortcut][data-open="'+id+'"]');
+  if(!button){button=document.createElement('button');button.type='button';button.dataset.open=id;button.setAttribute('data-home-report-shortcut','');button.innerHTML='<span class="navIcon">'+icon+'</span>'+label;}
+  if(anchor.nextElementSibling!==button)anchor.insertAdjacentElement('afterend',button);anchor=button;
+ }
+ return !!nav.querySelector('[data-home-report-shortcut][data-open="coverage"]')&&!!nav.querySelector('[data-home-report-shortcut][data-open="homeUncheckedDrivers"]');
+}
 function ensureUnchecked(){
  const nav=$('reportsChecksNav'),parent=$('reportsChecks');if(!nav||!parent)return false;if($('homeUncheckedDrivers'))return true;
  const btn=document.createElement('button');btn.type='button';btn.dataset.open='homeUncheckedDrivers';btn.textContent='Driver Last Checks';nav.appendChild(btn);
@@ -68,7 +80,7 @@ function ensureUnchecked(){
   const json=await response.json();if(!Array.isArray(json.data))throw Error(sheet+' did not return a valid list');return json.data;
  }
  async function refresh(){if(busy)return;busy=true;error='';$('homeUncheckedRefresh').disabled=true;renderUnchecked();try{const nextRoster=parseEmployees(await getSheet('Employees'));if(!nextRoster.length)throw Error('No employee records could be parsed');roster=nextRoster;}catch(e){error='Google Sheets comparison failed: '+e.message;}finally{busy=false;$('homeUncheckedRefresh').disabled=false;renderUnchecked();}}
- btn.addEventListener('click',refresh);
+ document.addEventListener('click',e=>{if(e.target.closest('[data-open="homeUncheckedDrivers"]'))refresh();});
  $('homeUncheckedRefresh').onclick=refresh;$('homeUncheckedDepot').onchange=renderUnchecked;$('homeUncheckedQuery').oninput=renderUnchecked;
  ['driverCheckStatus','driverCheckFrom','driverCheckTo','driverCheckSort'].forEach(id=>$(id).onchange=renderUnchecked);
  $('driverCheckReset').onclick=()=>{ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';$('driverCheckStatus').value='all';$('driverCheckFrom').value='';$('driverCheckTo').value='';$('driverCheckSort').value='name';renderUnchecked(); };
@@ -77,6 +89,6 @@ function ensureUnchecked(){
 }
 
 
-function init(){addStyles();let tries=0;const timer=setInterval(()=>{tries++;const homeReady=ensureUi(),reportReady=ensureUnchecked();if((homeReady&&reportReady)||tries>80)clearInterval(timer);},250);}
+function init(){addStyles();let tries=0;const timer=setInterval(()=>{tries++;const homeReady=ensureUi(),reportReady=ensureUnchecked(),shortcutsReady=ensureReportShortcuts();if((homeReady&&reportReady&&shortcutsReady)||tries>120)clearInterval(timer);},250);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
