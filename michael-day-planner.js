@@ -163,7 +163,7 @@ function style(){
   #michaelDayPlanner .dpTag,#michaelDayPlanner .dpCount{font-size:12px;color:#ffd38c}
   #michaelDayPlanner .dpPlanItem .dpTag{display:block;margin-bottom:4px}
   #michaelDayPlanner .dpCount{margin-left:4px}
-  #michaelDayPlanner :is(.dpPhoneViews,#dpMinimisePlan){display:none}
+  #michaelDayPlanner .dpPhoneViews,#michaelDayPlanner #dpMinimisePlan{display:none}
   body:is(.display-phone,.display-plus) #michaelDayPlanner .dpColumns{grid-template-columns:minmax(0,1fr);gap:0}
   body:is(.display-phone,.display-plus) #michaelDayPlanner .dpPhoneViews{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;position:sticky;top:0;z-index:2;padding:6px;margin-bottom:10px;background:#102c40;border-radius:9px}
   body:is(.display-phone,.display-plus) #michaelDayPlanner .dpPhoneViews button{justify-content:center;min-height:44px}
