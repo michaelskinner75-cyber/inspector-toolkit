@@ -163,6 +163,17 @@ function style(){
   #michaelDayPlanner .dpTag,#michaelDayPlanner .dpCount{font-size:12px;color:#ffd38c}
   #michaelDayPlanner .dpPlanItem .dpTag{display:block;margin-bottom:4px}
   #michaelDayPlanner .dpCount{margin-left:4px}
+  #michaelDayPlanner :is(.dpPhoneViews,#dpMinimisePlan){display:none}
+  body:is(.display-phone,.display-plus) #michaelDayPlanner .dpColumns{grid-template-columns:minmax(0,1fr);gap:0}
+  body:is(.display-phone,.display-plus) #michaelDayPlanner .dpPhoneViews{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;position:sticky;top:0;z-index:2;padding:6px;margin-bottom:10px;background:#102c40;border-radius:9px}
+  body:is(.display-phone,.display-plus) #michaelDayPlanner .dpPhoneViews button{justify-content:center;min-height:44px}
+  #michaelDayPlanner .dpPhoneViews button[aria-pressed="true"]{background:#eab758;color:#102538}
+  body:is(.display-phone,.display-plus) #michaelDayPlanner #dpMinimisePlan{display:inline-flex;min-height:44px;margin-bottom:8px}
+  body:is(.display-phone,.display-plus) #michaelDayPlanner #dpMinimisePlan[aria-expanded="false"]~#dpPlanContent,
+  body:is(.display-phone,.display-plus) #michaelDayPlanner[data-phone-view="plan"] #dpAttention,
+  body:is(.display-phone,.display-plus) #michaelDayPlanner:not([data-phone-view="plan"]) #dpPlanPanel,
+  body:is(.display-phone,.display-plus) #michaelDayPlanner[data-phone-view="drivers"] #dpServicesPanel,
+  body:is(.display-phone,.display-plus) #michaelDayPlanner[data-phone-view="services"] #dpDriversPanel{display:none}
   @media(max-width:780px){
    #michaelDayPlanner .dpColumns{grid-template-columns:minmax(0,1fr);gap:0}
   }
@@ -172,6 +183,7 @@ function style(){
   @media print{
    #michaelDayPlanner .dpSearchBox,#michaelDayPlanner .dpTaskForm,#michaelDayPlanner .dpBtn,#michaelDayPlanner .backBtn{display:none!important}
    #michaelDayPlanner .dpColumns{display:block}
+   body:is(.display-phone,.display-plus) #michaelDayPlanner .dpPhoneViews{display:none}
   }
  `;
  document.head.appendChild(s);
@@ -183,6 +195,7 @@ function build(){
  if(!$('dpNavButton')){const b=document.createElement('button');b.id='dpNavButton';b.type='button';b.dataset.open='michaelDayPlanner';b.innerHTML='<span class="navIcon">🗓️</span>My Day Planner';nav.insertBefore(b,nav.firstChild?.nextSibling||null);}
  if(!$('michaelDayPlanner')){
   const sec=document.createElement('section');sec.id='michaelDayPlanner';sec.className='section';
+  sec.dataset.phoneView='plan';
   sec.innerHTML=`<button class="backBtn" data-open="home">← Back</button>
    <header class="dpBox dpHeader">
     <div><h2 id="dpTitle">Day Planner</h2><p id="dpStatus" class="dpStatus" role="status"></p></div>
@@ -193,18 +206,26 @@ function build(){
      <button id="dpDownloadPrintable" class="dpBtn" type="button">Download printable (50 × 180 mm)</button>`:''}
     </div>
    </header>
+   <div class="dpPhoneViews" role="group" aria-label="Planner views">
+    <button type="button" class="dpBtn" data-dp-view="plan" aria-controls="dpPlanPanel" aria-pressed="true">Your plan</button>
+    <button type="button" class="dpBtn" data-dp-view="drivers" aria-controls="dpDriversPanel" aria-pressed="false">Drivers</button>
+    <button type="button" class="dpBtn" data-dp-view="services" aria-controls="dpServicesPanel" aria-pressed="false">Services</button>
+   </div>
    <div class="dpColumns">
-    <section class="dpBox">
+    <section class="dpBox" id="dpPlanPanel">
      <h3>Your plan <span id="dpCount" class="dpCount">0</span></h3>
-     <button id="dpAddCustomTask" type="button" class="dpBtn primary" aria-controls="dpTaskForm" aria-expanded="false">Add custom task</button>
-     <form id="dpTaskForm" class="dpTaskForm" hidden>
-      <label>Task<input id="dpTaskTitle" type="text" required></label>
-      <div class="dpBtns">
-       <button type="submit" class="dpBtn primary">Add to planner</button>
-       <button id="dpCancelTask" type="button" class="dpBtn">Cancel</button>
-      </div>
-     </form>
-     <div id="dpPlanned"></div>
+     <button id="dpMinimisePlan" type="button" class="dpBtn" aria-controls="dpPlanContent" aria-expanded="true">Minimise plan</button>
+     <div id="dpPlanContent">
+      <button id="dpAddCustomTask" type="button" class="dpBtn primary" aria-controls="dpTaskForm" aria-expanded="false">Add custom task</button>
+      <form id="dpTaskForm" class="dpTaskForm" hidden>
+       <label>Task<input id="dpTaskTitle" type="text" required></label>
+       <div class="dpBtns">
+        <button type="submit" class="dpBtn primary">Add to planner</button>
+        <button id="dpCancelTask" type="button" class="dpBtn">Cancel</button>
+       </div>
+      </form>
+      <div id="dpPlanned"></div>
+     </div>
     </section>
     <div id="dpAttention">
      <details class="dpBox dpSearchBox" id="dpServicesPanel" open>
@@ -247,6 +268,7 @@ function build(){
   });
   const servicesPanel=sec.querySelector('#dpServicesPanel');
   const drivers=document.createElement('details');
+  drivers.id='dpDriversPanel';
   drivers.className='dpBox dpSearchBox';
   drivers.open=true;
   drivers.innerHTML=`<summary>Drivers needing attention</summary>
@@ -303,6 +325,24 @@ function build(){
    }
   }
   sec.querySelector('#dpAttention').appendChild(drivers);
+  const viewButtons=sec.querySelectorAll('[data-dp-view]');
+  viewButtons.forEach(button=>button.addEventListener('click',()=>{
+   const view=button.dataset.dpView;
+   sec.dataset.phoneView=view;
+   sec.scrollIntoView({block:'start'});
+   viewButtons.forEach(tab=>tab.setAttribute('aria-pressed',String(tab===button)));
+   if(view==='services')servicesPanel.open=true;
+   if(view==='drivers'){
+    drivers.open=true;
+    if(!loaded)refreshDrivers();
+   }
+  }));
+  const minimise=sec.querySelector('#dpMinimisePlan');
+  minimise.addEventListener('click',()=>{
+   const expand=minimise.getAttribute('aria-expanded')==='false';
+   minimise.setAttribute('aria-expanded',String(expand));
+   minimise.textContent=expand?'Minimise plan':'Show plan';
+  });
   drivers.addEventListener('click',e=>{
    const button=e.target.closest('[data-dp-add-driver]');
    if(!button||button.disabled||inspector()!==person)return;
