@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id),str=v=>String(v??'').trim();
 const esc=v=>str(v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const SHEET='Inspector Day Planner',CACHE='inspectorDayPlannerCloudCacheV1',PENDING='inspectorDayPlannerPendingV1';
-let person='',date='',data={},pending=[],status='Loading shared plans...',query='',servicesVisible=true,weekFilter=false,started=false,busy=false,requesting=false;
+let person='',date='',data={},pending=[],status='Loading shared plans...',query='',weekFilter=false,started=false,busy=false,requesting=false;
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function inspector(){
  let name='';try{name=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
@@ -207,7 +207,7 @@ function build(){
      <div id="dpPlanned"></div>
     </section>
     <div id="dpAttention">
-     <details class="dpBox dpSearchBox" id="dpServicesPanel">
+     <details class="dpBox dpSearchBox" id="dpServicesPanel" open>
       <summary>Services needing attention</summary>
       <label>Search services<input id="dpSearch" type="search" placeholder="Service or place"></label>
       <label class="dpWeekFilter"><input id="dpWeekFilter" type="checkbox">Not checked in the last 7 days</label>
@@ -246,13 +246,9 @@ function build(){
    closeTaskForm();
   });
   const servicesPanel=sec.querySelector('#dpServicesPanel');
-  servicesPanel.open=servicesVisible;
-  servicesPanel.addEventListener('toggle',()=>{
-   servicesVisible=servicesPanel.open;
-   try{localStorage.setItem('inspectorDayPlannerServicesVisible:'+person,String(servicesVisible));}catch(e){}
-  });
   const drivers=document.createElement('details');
   drivers.className='dpBox dpSearchBox';
+  drivers.open=true;
   drivers.innerHTML=`<summary>Drivers needing attention</summary>
    <p class="dpMuted">Drivers never checked or last checked more than 14 days ago.</p>
    <div class="dpFields">
@@ -280,7 +276,7 @@ function build(){
   }
   let loading=false;
   async function refreshDrivers(){
-   if(!drivers.open||loading)return;
+   if(!sec.classList.contains('active')||!drivers.open||loading)return;
    const owner=person;
    const message=drivers.querySelector('#dpDriverStatus');
    loading=true;
@@ -321,7 +317,11 @@ function build(){
   drivers.querySelector('#dpDriverDepot').addEventListener('change',showDrivers);
   drivers.querySelector('#dpDriverSearch').addEventListener('input',showDrivers);
   sec.querySelector('#dpRefresh').addEventListener('click',refreshDrivers);
-  sec.addEventListener('dp-open',refreshDrivers);
+  sec.addEventListener('dp-open',()=>{
+   servicesPanel.open=true;
+   if(drivers.open)refreshDrivers();
+   else drivers.open=true;
+  });
   host.appendChild(sec);
  }
  $('dpDate').value=date;$('dpTitle').textContent=person.toUpperCase()+'’S DAY PLANNER';$('dpSearch').value=query;$('dpWeekFilter').checked=weekFilter;
@@ -404,7 +404,7 @@ let followToday=true;
 function visibility(){
  const who=inspector();
  if(!who){if($('michaelDayPlanner')?.classList.contains('active')&&typeof openSection==='function')openSection('home');$('michaelDayPlanner')?.remove();$('dpNavButton')?.remove();person='';return;}
- if(who!==person){$('michaelDayPlanner')?.remove();person=who;date=iso(new Date());followToday=true;query='';try{servicesVisible=localStorage.getItem('inspectorDayPlannerServicesVisible:'+who)!=='false';weekFilter=localStorage.getItem('inspectorDayPlannerWeekFilter:'+who)==='true';}catch(e){servicesVisible=true;weekFilter=false;}status='Loading Google Sheets…';}
+ if(who!==person){$('michaelDayPlanner')?.remove();person=who;date=iso(new Date());followToday=true;query='';try{weekFilter=localStorage.getItem('inspectorDayPlannerWeekFilter:'+who)==='true';}catch(e){weekFilter=false;}status='Loading Google Sheets…';}
  if(followToday)date=iso(new Date());
  build();render();if(!requesting){requesting=true;refresh().finally(()=>requesting=false);}
 }
