@@ -73,7 +73,10 @@ function runHistoryGroups(){
   if(!groups.has(k))groups.set(k,{date,depot,rows:[]});
   groups.get(k).rows.push(r);
  }
- return [...groups.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.depot.localeCompare(b.depot));
+ const result=[...groups.values()];
+ // A blank depot uses the existing all-depots date view, so its preview must match that view.
+ for(const g of result){if(!g.depot)g.rows=result.filter(x=>x.date===g.date).flatMap(x=>x.depot?x.rows:g.rows);}
+ return result.sort((a,b)=>b.date.localeCompare(a.date)||a.depot.localeCompare(b.depot));
 }
 function renderHistory(){
  const panel=$('mroHistory'),list=$('mroHistoryList'),button=$('mroHistoryToggle'),message=$('mroHistoryStatus');
@@ -82,10 +85,10 @@ function renderHistory(){
  historyGroups=runHistoryGroups();
  const filter=norm($('mroHistoryFilter')?.value);
  message.textContent=historyLoading?'Loading saved run-outs…':historyError?'Could not refresh Google Sheets. Showing available saved records.':historyLoaded?'Select a run-out to view its entries and summary.':'Showing available saved records.';
- const visible=historyGroups.map((g,i)=>({g,i})).filter(({g})=>!filter||norm(uk(g.date)+' '+g.date+' '+(g.depot||'Depot not recorded')+' '+g.rows.map(r=>r[2]).join(' ')).includes(filter));
+ const visible=historyGroups.map((g,i)=>({g,i})).filter(({g})=>!filter||norm(uk(g.date)+' '+g.date+' '+(g.depot||'All depots (includes unrecorded depot)')+' '+g.rows.map(r=>r[2]).join(' ')).includes(filter));
  list.innerHTML=visible.map(({g,i})=>{
   const s=stats(g.rows),inspectors=[...new Set(g.rows.map(r=>String(r[2]||'').trim()).filter(Boolean))].join(', ');
-  return `<button type="button" class="mroHistoryItem" data-mro-history="${i}"><span><b>${esc(uk(g.date))} · ${esc(g.depot||'Depot not recorded')}</b><small>${esc(inspectors||'Inspector not recorded')} · ${g.rows.length} ${g.rows.length===1?'entry':'entries'} · ${s.p.toFixed(1)}% score</small></span><span class="mroHistoryView">VIEW ›</span></button>`;
+  return `<button type="button" class="mroHistoryItem" data-mro-history="${i}"><span><b>${esc(uk(g.date))} · ${esc(g.depot||'All depots (includes unrecorded depot)')}</b><small>${esc(inspectors||'Inspector not recorded')} · ${g.rows.length} ${g.rows.length===1?'entry':'entries'} · ${s.p.toFixed(1)}% score</small></span><span class="mroHistoryView">VIEW ›</span></button>`;
  }).join('')||'<p class="small">'+(historyLoading?'Loading…':filter?'No matching run-outs.':'No saved run-outs available.')+'</p>';
 }
 function openHistoryGroup(group){
