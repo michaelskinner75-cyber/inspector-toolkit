@@ -40,6 +40,7 @@ function timesLink(s){
  return /^https:\/\/(?:www\.)?bustimes\.org\/services\/[a-z0-9/_-]+(?:\?[a-z0-9=&_%.-]*)?$/i.test(route)?route:'';
 }
 const isCustomTask=id=>id.startsWith('task:');
+const highImportanceSuffix=':HIGH';
 function parse(rows){
  const result={};
  (rows||[]).forEach(r=>{
@@ -50,7 +51,7 @@ function parse(rows){
   const custom=isCustomTask(id);
   const code=custom?str(r[4]).replace(/^Task: /,''):str(r[4]);
   const notes=custom?str(r[7]).replace(/^Notes: /,''):str(r[7]);
-  result[k]={stamp:at,person:p,date:d,serviceId:id,code,route:str(r[6]),notes,done:str(r[8])==='YES',deleted:event==='REMOVE',tx:str(r[9])};
+  result[k]={stamp:at,person:p,date:d,serviceId:id,code,route:str(r[6]),notes,done:str(r[8])==='YES',highImportance:event.endsWith(highImportanceSuffix),deleted:event==='REMOVE',tx:str(r[9])};
  });
  return result;
 }
@@ -97,18 +98,19 @@ async function sync(){
  }finally{syncing=false;status=pending.length?'Changes awaiting Google Sheets confirmation. Use REFRESH to check.':'Google Sheets synced ✓';render();}
 }
 const drafts=new Map();
-function change(s,event,notes,done){
+function change(s,event,notes,done,highImportance){
  if(!person||!date)return;
  const id=s.id||s.serviceId;
  const entryKey=key(person,date,id);
  const old=data[entryKey]||s;
  const stamp=new Date().toISOString(),tx=stamp+'-'+Math.random().toString(36).slice(2,10);
- const item={stamp,person,date,serviceId:id,code:str(s.code||old.code),route:str(s.route||old.route),notes:str(notes??old?.notes),done:done??old?.done??false,deleted:event==='REMOVE',tx};
+ const item={stamp,person,date,serviceId:id,code:str(s.code||old.code),route:str(s.route||old.route),notes:str(notes??old?.notes),done:done??old?.done??false,highImportance:event!=='REMOVE'&&(highImportance??old.highImportance??false),deleted:event==='REMOVE',tx};
  // Prefix free text in Sheet rows so leading '=' stays literal.
  const custom=isCustomTask(id);
  const code=custom?'Task: '+item.code:item.code;
  const savedNotes=custom&&item.notes?'Notes: '+item.notes:item.notes;
- const row=[stamp,person,date,id,code,event,item.route,savedNotes,item.done?'YES':'NO',tx];
+ const savedEvent=item.highImportance?event+highImportanceSuffix:event;
+ const row=[stamp,person,date,id,code,savedEvent,item.route,savedNotes,item.done?'YES':'NO',tx];
  data[entryKey]=item;
  if(event==='NOTES'||event==='REMOVE')drafts.delete(entryKey);
  pending.push({...item,item,row,sent:false});keep();render();sync();
@@ -123,7 +125,7 @@ function activeItems(){
   if(!previous||previous.date<item.date)latest.set(item.serviceId,item);
  }
  return [...latest.values()].filter(item=>!item.deleted&&(!item.done||item.date===date))
-  .sort((a,b)=>Number(a.done)-Number(b.done)||a.code.localeCompare(b.code,undefined,{numeric:true}));
+  .sort((a,b)=>Number(a.done)-Number(b.done)||Number(!!b.highImportance)-Number(!!a.highImportance)||a.code.localeCompare(b.code,undefined,{numeric:true}));
 }
 function driverId(driver){return 'driver:'+driver.employeeNumber;}
 function style(){
@@ -147,6 +149,8 @@ function style(){
   #michaelDayPlanner .dpItem{padding:10px 0;border-bottom:1px solid #36566b;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
   #michaelDayPlanner .dpItem:last-child{border:0}
   #michaelDayPlanner .dpPlanItem{padding:12px;border:1px solid #36566b;border-radius:9px;background:#0d2232;margin-top:9px}
+  #michaelDayPlanner .dpPlanItem.dpHighImportance{border-color:#f1b95f;border-left:4px solid #f1b95f;background:#263126}
+  #michaelDayPlanner .dpHighLabel{display:inline-block;color:#ffdb97;font-size:12px;font-weight:bold;margin:0 0 4px}
   #michaelDayPlanner .dpPlanItem>.dpItem{padding:0;margin-bottom:8px;border:0}
   #michaelDayPlanner .dpText{flex:1;min-width:0;overflow-wrap:anywhere}
   #michaelDayPlanner .dpMuted,#michaelDayPlanner .dpStatus{font-size:13px;color:#c3d4df;margin:4px 0}
@@ -418,13 +422,15 @@ function render(){
   const url=driver||custom?'':timesLink(service||p);
   const id=esc(p.serviceId),note=drafts.get(key(person,date,p.serviceId))??p.notes;
   const subtitle=driver?[p.route,'Employee '+p.serviceId.slice(7)].filter(Boolean).join(' · '):p.route;
-  return `<article class="dpPlanItem">
+  return `<article class="dpPlanItem${p.highImportance?' dpHighImportance':''}">
    <div class="dpItem"><div class="dpText">
     <span class="dpTag">${label}${p.done?' · Complete':p.date<date?' · Carried forward':''}</span>
+    ${p.highImportance?'<span class="dpHighLabel">High importance</span><br>':''}
     <strong>${esc(p.code)}</strong><div class="dpMuted">${esc(subtitle)}</div>
    </div><button type="button" class="dpBtn${p.done?'':' primary'}" data-dp-done="${id}">${p.done?'Undo':'Mark complete'}</button></div>
    <div class="dpBtns">
     ${url?`<a class="dpBtn" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Timetable ↗</a>`:''}
+    <button type="button" class="dpBtn" data-dp-importance="${id}">${p.highImportance?'Clear high importance':'Mark high importance'}</button>
     <button type="button" class="dpBtn" data-dp-remove="${id}">Remove</button>
    </div>
    <details class="dpNotes" data-dp-details="${id}"${expanded.has(p.serviceId)?' open':''}>
@@ -454,9 +460,9 @@ function init(){
  window.addEventListener('storage',e=>{if(e.key==='activeInspector'||e.key==='michaelLoginExpiresAt')visibility();if(e.key===CACHE||e.key===PENDING){local();render();}});
  document.addEventListener('click',e=>{
   const t=e.target;if(t.closest?.('[data-open="michaelDayPlanner"]')){setTimeout(()=>{visibility();$('michaelDayPlanner')?.dispatchEvent(new Event('dp-open'));},30);return;}if(!person)return;
-  const b=t.closest?.('[data-dp-add],[data-dp-save],[data-dp-done],[data-dp-remove]');
+  const b=t.closest?.('[data-dp-add],[data-dp-save],[data-dp-done],[data-dp-importance],[data-dp-remove]');
   if(b){
-   const sv=b.dataset.dpAdd||b.dataset.dpSave||b.dataset.dpDone||b.dataset.dpRemove;
+   const sv=b.dataset.dpAdd||b.dataset.dpSave||b.dataset.dpDone||b.dataset.dpImportance||b.dataset.dpRemove;
    if(b.hasAttribute('data-dp-add')){const s=services().find(x=>x.id===sv);if(s&&!activeItems().some(item=>item.serviceId===sv))change(s,'ADD','',false);}
    const item=activeItems().find(p=>p.serviceId===sv);
    if(item&&b.hasAttribute('data-dp-save')){
@@ -464,6 +470,7 @@ function init(){
     if(note)change(item,'NOTES',note.value,item.done);
    }
    if(item&&b.hasAttribute('data-dp-done'))change(item,'DONE',item.notes,!item.done);
+   if(item&&b.hasAttribute('data-dp-importance'))change(item,'IMPORTANCE',item.notes,item.done,!item.highImportance);
    if(item&&b.hasAttribute('data-dp-remove')&&confirm('Remove '+item.code+' from your plan?'))change(item,'REMOVE',item.notes,item.done);
    return;
   }
