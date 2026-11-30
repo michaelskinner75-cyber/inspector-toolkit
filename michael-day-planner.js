@@ -189,8 +189,8 @@ function build(){
     <label>Plan date<input id="dpDate" type="date"></label>
     <div class="dpBtns dpToolbar">
      <button id="dpRefresh" class="dpBtn" type="button">Refresh from Google Sheets</button>
-     <button id="dpCopyServices" class="dpBtn" type="button">Copy services to text</button>
-     <button id="dpDownloadPrintable" class="dpBtn" type="button">Download printable (50 × 180 mm)</button>
+     ${person==='Michael'?`<button id="dpCopyServices" class="dpBtn" type="button">Copy services to text</button>
+     <button id="dpDownloadPrintable" class="dpBtn" type="button">Download printable (50 × 180 mm)</button>`:''}
     </div>
    </header>
    <div class="dpColumns">
