@@ -5,6 +5,7 @@ const $=id=>document.getElementById(id);
 const DEPOTS=['Aberhill','Arbroath','Dunfermline','Glenrothes','St Andrews','Perth','Forfar','Blairgowrie','Other'];
 let remote=[];
 let pending=[],displayedRecords=[],editingId=null,editingOriginal=null;
+let historyGroups=[],historyLoading=false,historyError=false,historyLoaded=false;
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -63,7 +64,51 @@ function current(){return currentRecords().map(x=>x.row);}
 window.morningRunOutEffectiveRows=rows;
 function stats(a){const c=a.filter(r=>diff(r[8],r[9])!==null),late=c.filter(r=>diff(r[8],r[9])>=6).length;return {total:c.length,late,on:c.length-late,p:c.length?(c.length-late)/c.length*100:0};}
 function live(){const d=diff($('mroScheduled')?.value,$('mroActual')?.value),e=$('mroLive');if(!e)return;e.className='mroLive '+(d===null?'':cls(d));e.textContent=d===null?'Enter scheduled and actual time':text(d);}
+function runHistoryGroups(){
+ const groups=new Map();
+ for(const r of rows()){
+  const date=toIso(r[0]),depot=depotOf(r);
+  if(!date)continue;
+  const k=date+'|'+norm(depot);
+  if(!groups.has(k))groups.set(k,{date,depot,rows:[]});
+  groups.get(k).rows.push(r);
+ }
+ return [...groups.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.depot.localeCompare(b.depot));
+}
+function renderHistory(){
+ const panel=$('mroHistory'),list=$('mroHistoryList'),button=$('mroHistoryToggle'),message=$('mroHistoryStatus');
+ if(!panel||!list||!button||!message)return;
+ if(panel.hidden)return;
+ historyGroups=runHistoryGroups();
+ const filter=norm($('mroHistoryFilter')?.value);
+ message.textContent=historyLoading?'Loading saved run-outs…':historyError?'Could not refresh Google Sheets. Showing available saved records.':historyLoaded?'Select a run-out to view its entries and summary.':'Showing available saved records.';
+ const visible=historyGroups.map((g,i)=>({g,i})).filter(({g})=>!filter||norm(uk(g.date)+' '+g.date+' '+(g.depot||'Depot not recorded')+' '+g.rows.map(r=>r[2]).join(' ')).includes(filter));
+ list.innerHTML=visible.map(({g,i})=>{
+  const s=stats(g.rows),inspectors=[...new Set(g.rows.map(r=>String(r[2]||'').trim()).filter(Boolean))].join(', ');
+  return `<button type="button" class="mroHistoryItem" data-mro-history="${i}"><span><b>${esc(uk(g.date))} · ${esc(g.depot||'Depot not recorded')}</b><small>${esc(inspectors||'Inspector not recorded')} · ${g.rows.length} ${g.rows.length===1?'entry':'entries'} · ${s.p.toFixed(1)}% score</small></span><span class="mroHistoryView">VIEW ›</span></button>`;
+ }).join('')||'<p class="small">'+(historyLoading?'Loading…':filter?'No matching run-outs.':'No saved run-outs available.')+'</p>';
+}
+function openHistoryGroup(group){
+ if(!group)return;
+ const date=$('mroDate'),depot=$('mroDepot');
+ if(!date||!depot)return;
+ const dirty=editingId||['mroDuty','mroName','mroFleet','mroScheduled','mroActual','mroComments'].some(id=>String($(id)?.value||'').trim());
+ if(dirty&&!confirm('Discard the unsaved run-out entry and view the selected run-out?'))return;
+ if(dirty)clear();
+ date.value=group.date;
+ // Legacy entries without a depot can be viewed using the existing all-depots selection.
+ if(group.depot&&!Array.from(depot.options).some(o=>o.value===group.depot)){
+  const opt=document.createElement('option');opt.value=group.depot;opt.textContent=group.depot;depot.appendChild(opt);
+ }
+ depot.value=group.depot;
+ $('mroHistory').hidden=true;
+ $('mroHistoryToggle').setAttribute('aria-expanded','false');
+ $('mroHistoryToggle').textContent='VIEW PREVIOUS RUN OUTS';
+ render();
+ $('mroList').scrollIntoView({behavior:'smooth',block:'start'});
+}
 function render(){
+ renderHistory();
  const a=currentRecords(),list=$('mroList'),sum=$('mroSummary'),depot=selectedDepot();
  if(!list||!sum)return;
  displayedRecords=a;
@@ -132,20 +177,21 @@ function save(){
  clear();render();setTimeout(load,1400);
 }
 async function load(){
+ historyLoading=true;historyError=false;renderHistory();
  try{
   const j=WEB_APP_URL.includes('?')?'&':'?';
   const res=await fetch(WEB_APP_URL+j+'sheet='+encodeURIComponent(SHEET)+'&_='+Date.now(),{cache:'no-store'}),x=await res.json();
-  if(x&&Array.isArray(x.data)){remote=x.data;if(typeof cloud!=='undefined')cloud[SHEET]=x.data;}
- }catch(e){console.log('Morning Run Out load failed',e);}
- render();
+  if(x&&Array.isArray(x.data)){remote=x.data;historyLoaded=true;if(typeof cloud!=='undefined')cloud[SHEET]=x.data;}else{throw new Error('Unexpected run-out response');}
+ }catch(e){historyError=true;console.log('Morning Run Out load failed',e);}
+ finally{historyLoading=false;render();}
 }
 function exportExcel(){
  const a=current();if(!a.length){alert('There are no entries to export for this date and depot.');return;}
- const s=stats(a),date=$('mroDate').value,depot=selectedDepot()||'All Depots';
+ const s=stats(a),date=$('mroDate').value,depot=selectedDepot()||'All Depots',inspectors=[...new Set(a.map(r=>String(r[2]||'').trim()).filter(Boolean))].join(', ')||'-';
  const head=['DUTY NO','NAME','FLEET NUMBER','DQC','CORRECT DESTINATION','NSA','SCHEDULED','ACTUAL','MIN EARLY/LATE','STATUS','COMMENTS'];
  const body=a.map(r=>[r[3],r[4],r[5],r[6],r[7],nsa(r[14]),r[8],r[9],r[10],r[11],r[12]]);
  const table=[head,...body].map(row=>'<tr>'+row.map(v=>`<td>${esc(v)}</td>`).join('')+'</tr>').join('');
- const html=`<html><head><meta charset="utf-8"></head><body><h2>Morning Run Out Check</h2><p><b>Date:</b> ${uk(date)} &nbsp; <b>Depot:</b> ${esc(depot)} &nbsp; <b>Inspector:</b> ${esc(typeof getInspector==='function'?getInspector():'')}</p><table border="1">${table}</table><br><table border="1"><tr><td>Total buses checked</td><td>${s.total}</td></tr><tr><td>On time / within 5 min</td><td>${s.on}</td></tr><tr><td>6+ min late</td><td>${s.late}</td></tr><tr><td>Run out score</td><td>${s.p.toFixed(1)}%</td></tr></table></body></html>`;
+ const html=`<html><head><meta charset="utf-8"></head><body><h2>Morning Run Out Check</h2><p><b>Date:</b> ${uk(date)} &nbsp; <b>Depot:</b> ${esc(depot)} &nbsp; <b>Inspector:</b> ${esc(inspectors)}</p><table border="1">${table}</table><br><table border="1"><tr><td>Total buses checked</td><td>${s.total}</td></tr><tr><td>On time / within 5 min</td><td>${s.on}</td></tr><tr><td>6+ min late</td><td>${s.late}</td></tr><tr><td>Run out score</td><td>${s.p.toFixed(1)}%</td></tr></table></body></html>`;
  const blob=new Blob([html],{type:'application/vnd.ms-excel'}),url=URL.createObjectURL(blob),x=document.createElement('a');
  x.href=url;x.download=`Morning-Run-Out-${depot.replace(/[^a-z0-9]+/gi,'-')}-${date}.xls`;x.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
@@ -156,19 +202,22 @@ function build(){
  const b=document.createElement('button');b.type='button';b.dataset.open='morningRunOut';b.textContent='Morning Run Out Check';nav.insertBefore(b,nav.children[1]||null);
  const sec=document.createElement('section');sec.id='morningRunOut';sec.className='section';
  const depotOptions=DEPOTS.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');
- sec.innerHTML=`<button class="backBtn">← Back</button><h2>Morning Run Out Check</h2><div class="panel mroBar"><label class="fieldLabel">Run Date<input class="field" id="mroDate" type="date"></label><label class="fieldLabel">Depot<select class="field" id="mroDepot"><option value="">Select depot</option>${depotOptions}</select></label><button class="btn" id="mroRefresh">REFRESH</button><button class="btn" id="mroExport">EXPORT EXCEL</button></div><div class="panel"><h3 id="mroFormTitle">Add Run Out Entry</h3><div class="grid"><input class="field" id="mroDuty" placeholder="Duty number"><input class="field" id="mroName" placeholder="Name"><input class="field" id="mroFleet" placeholder="Fleet number"></div><div class="mroChecks"><label><input type="checkbox" id="mroDqc" checked> DQC Checked</label><label><input type="checkbox" id="mroDest" checked> Correct Destination</label><label class="mroNsaBox"><span>NSA</span><select id="mroNSA"><option>Not Working</option><option>Working</option><option selected>Not Checked</option><option>N/A</option></select></label></div><div class="grid mroTimes"><label class="fieldLabel">Scheduled Time<input class="field" id="mroScheduled" type="time"></label><label class="fieldLabel">Actual Time Out<input class="field" id="mroActual" type="time"></label><div id="mroLive" class="mroLive">Enter scheduled and actual time</div></div><textarea class="field" id="mroComments" placeholder="Comments for this entry"></textarea><div class="grid"><button class="btn" id="mroSave">SAVE ENTRY</button><button class="btn" id="mroCancelEdit" hidden>CANCEL EDIT</button><button class="btn danger" id="mroClear">CLEAR FORM</button></div></div><div class="panel small">0–5 minutes late counts as within tolerance. 6+ minutes late counts against the score.</div><div id="mroList"></div><div id="mroSummary" class="mroSummary"></div>`;
+ sec.innerHTML=`<button class="backBtn">← Back</button><h2>Morning Run Out Check</h2><div class="panel mroBar"><label class="fieldLabel">Run Date<input class="field" id="mroDate" type="date"></label><label class="fieldLabel">Depot<select class="field" id="mroDepot"><option value="">Select depot</option>${depotOptions}</select></label><button class="btn" id="mroRefresh">REFRESH</button><button class="btn" id="mroExport">EXPORT EXCEL</button></div><div class="panel mroHistoryWrap"><button type="button" class="btn" id="mroHistoryToggle" aria-expanded="false" aria-controls="mroHistory">VIEW PREVIOUS RUN OUTS</button><div id="mroHistory" hidden><h3>Saved Run Outs</h3><input type="search" class="field" id="mroHistoryFilter" placeholder="Filter by date, depot or inspector" aria-label="Filter saved run outs"><p class="small" id="mroHistoryStatus" role="status"></p><div id="mroHistoryList"></div></div></div><div class="panel"><h3 id="mroFormTitle">Add Run Out Entry</h3><div class="grid"><input class="field" id="mroDuty" placeholder="Duty number"><input class="field" id="mroName" placeholder="Name"><input class="field" id="mroFleet" placeholder="Fleet number"></div><div class="mroChecks"><label><input type="checkbox" id="mroDqc" checked> DQC Checked</label><label><input type="checkbox" id="mroDest" checked> Correct Destination</label><label class="mroNsaBox"><span>NSA</span><select id="mroNSA"><option>Not Working</option><option>Working</option><option selected>Not Checked</option><option>N/A</option></select></label></div><div class="grid mroTimes"><label class="fieldLabel">Scheduled Time<input class="field" id="mroScheduled" type="time"></label><label class="fieldLabel">Actual Time Out<input class="field" id="mroActual" type="time"></label><div id="mroLive" class="mroLive">Enter scheduled and actual time</div></div><textarea class="field" id="mroComments" placeholder="Comments for this entry"></textarea><div class="grid"><button class="btn" id="mroSave">SAVE ENTRY</button><button class="btn" id="mroCancelEdit" hidden>CANCEL EDIT</button><button class="btn danger" id="mroClear">CLEAR FORM</button></div></div><div class="panel small">0–5 minutes late counts as within tolerance. 6+ minutes late counts against the score.</div><div id="mroList"></div><div id="mroSummary" class="mroSummary"></div>`;
  machine.appendChild(sec);
  $('mroDate').value=iso();
  b.onclick=()=>{if(typeof openSection==='function')openSection('morningRunOut');load();};
  sec.querySelector('.backBtn').onclick=()=>{if(typeof openSection==='function')openSection('home');};
  $('mroDate').onchange=render;$('mroDepot').onchange=render;$('mroRefresh').onclick=load;$('mroExport').onclick=exportExcel;$('mroSave').onclick=save;$('mroClear').onclick=clear;$('mroCancelEdit').onclick=clear;$('mroScheduled').oninput=$('mroActual').oninput=live;
+ $('mroHistoryToggle').onclick=()=>{const panel=$('mroHistory'),open=panel.hidden;panel.hidden=!open;$('mroHistoryToggle').setAttribute('aria-expanded',String(open));$('mroHistoryToggle').textContent=open?'HIDE PREVIOUS RUN OUTS':'VIEW PREVIOUS RUN OUTS';if(open){renderHistory();load();}};
+ $('mroHistoryFilter').oninput=renderHistory;
+ $('mroHistoryList').addEventListener('click',e=>{const b=e.target.closest('button[data-mro-history]');if(b)openHistoryGroup(historyGroups[Number(b.dataset.mroHistory)]);});
  $('mroList').addEventListener('click',e=>{const button=e.target.closest('button[data-mro-action]');if(!button)return;const item=displayedRecords[Number(button.dataset.mroIndex)];if(!item)return;if(button.dataset.mroAction==='edit')editRecord(item);else if(button.dataset.mroAction==='delete')deleteRecord(item);else if(button.dataset.mroAction==='toggleCheck')toggleCheck(item);});
  render();load();
 }
 function style(){
  if($('mroCss'))return;
  const s=document.createElement('style');s.id='mroCss';
- s.textContent=`.nav button[data-open="morningRunOut"]::before{content:'🌅'}.mroBar{display:grid;grid-template-columns:minmax(150px,1fr) minmax(150px,1fr) auto auto auto;gap:8px;align-items:end}.mroChecks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:10px 0}.mroChecks label{background:#102b40;border:1px solid #36586f;border-radius:10px;padding:12px;color:#fff;font-weight:800}.mroChecks input{width:22px;height:22px;vertical-align:middle;margin-right:8px}.mroNsaBox{display:flex;flex-direction:column;gap:5px}.mroNsaBox select{width:100%;padding:9px;border:0;border-radius:7px;font-size:16px;background:#fff;color:#102030;font-weight:700}.mroTimes{align-items:end}.mroLive{min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center;background:#102b40;border:1px solid #36586f;border-radius:10px;font-weight:900;padding:8px}.mroLive.good,.mroCard.good{border-color:#35a86b}.mroLive.tol,.mroCard.tol{border-color:#e1a53c}.mroLive.late,.mroCard.late{border-color:#d64545}.mroCard{background:#0a1b2a;border:1px solid #36586f;border-left-width:7px;border-radius:10px;padding:11px;margin:9px 0}.mroTop{display:flex;justify-content:space-between;gap:10px}.mroTop b,.mroTop span{display:block}.mroTop span{font-size:12px;color:#b8c5ce;margin-top:3px}.mroTags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.mroTags span{font-size:11px;background:#213b4e;border-radius:999px;padding:4px 7px}.mroTags .ok{background:#174735;color:#8be1b7}.mroTags .bad{background:#5a1d22;color:#ffaaaa}.mroComment{margin-top:8px;padding-top:8px;border-top:1px solid #36586f}.mroActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.mroActions button{min-height:38px;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:900;cursor:pointer;border:1px solid #55728a;background:#18394e;color:white}.mroActions .mroDelete{border-color:#a94e53;background:#51252a}.mroActions .mroCheckToggle{border-color:#3997e3;background:#184b78}.mroCard.mroNeedsCheck{background:#123e70;border-color:#3ba5ff;box-shadow:inset 0 0 0 1px rgba(85,174,255,.32)}.mroCard.mroNeedsCheck .mroTop span{color:#e2efff}.mroTags .mroNeedsBadge{background:#2781cd;color:#fff;font-weight:900;letter-spacing:.02em}.mroActions button:focus-visible{outline:2px solid #fff;outline-offset:2px}#mroCancelEdit[hidden]{display:none!important}.mroSummary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}.mroSummary>div{background:#102b40;border:1px solid #36586f;border-radius:10px;text-align:center;padding:12px}.mroSummary small{display:block;color:#b8c5ce;font-weight:800}.mroSummary b{display:block;font-size:25px;margin-top:5px}.mroSummary .score{background:#123d33;border-color:#35a86b}.mroSummary .score b{color:#8be1b7}@media(max-width:650px){.mroBar{grid-template-columns:1fr 1fr}.mroBar .fieldLabel{grid-column:auto}.mroChecks{grid-template-columns:1fr}.mroTimes{grid-template-columns:1fr}.mroSummary{grid-template-columns:1fr 1fr}.mroTop{display:block}.mroTop strong{display:block;margin-top:6px}}`;
+ s.textContent=`#mroHistory[hidden]{display:none!important}#mroHistoryToggle{width:100%}.mroHistoryItem{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;background:#102b40;color:#fff;border:1px solid #36586f;border-radius:10px;padding:12px;margin:6px 0;cursor:pointer}.mroHistoryItem b,.mroHistoryItem small{display:block;overflow-wrap:anywhere}.mroHistoryItem small{margin-top:4px;color:#b8c5ce}.mroHistoryView{flex-shrink:0;font-size:12px;font-weight:800;color:#f4a51c}#mroHistoryList{max-height:55vh;overflow:auto;overscroll-behavior:contain}#mroHistoryFilter{width:100%;box-sizing:border-box}.nav button[data-open="morningRunOut"]::before{content:'🌅'}.mroBar{display:grid;grid-template-columns:minmax(150px,1fr) minmax(150px,1fr) auto auto auto;gap:8px;align-items:end}.mroChecks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:10px 0}.mroChecks label{background:#102b40;border:1px solid #36586f;border-radius:10px;padding:12px;color:#fff;font-weight:800}.mroChecks input{width:22px;height:22px;vertical-align:middle;margin-right:8px}.mroNsaBox{display:flex;flex-direction:column;gap:5px}.mroNsaBox select{width:100%;padding:9px;border:0;border-radius:7px;font-size:16px;background:#fff;color:#102030;font-weight:700}.mroTimes{align-items:end}.mroLive{min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center;background:#102b40;border:1px solid #36586f;border-radius:10px;font-weight:900;padding:8px}.mroLive.good,.mroCard.good{border-color:#35a86b}.mroLive.tol,.mroCard.tol{border-color:#e1a53c}.mroLive.late,.mroCard.late{border-color:#d64545}.mroCard{background:#0a1b2a;border:1px solid #36586f;border-left-width:7px;border-radius:10px;padding:11px;margin:9px 0}.mroTop{display:flex;justify-content:space-between;gap:10px}.mroTop b,.mroTop span{display:block}.mroTop span{font-size:12px;color:#b8c5ce;margin-top:3px}.mroTags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.mroTags span{font-size:11px;background:#213b4e;border-radius:999px;padding:4px 7px}.mroTags .ok{background:#174735;color:#8be1b7}.mroTags .bad{background:#5a1d22;color:#ffaaaa}.mroComment{margin-top:8px;padding-top:8px;border-top:1px solid #36586f}.mroActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.mroActions button{min-height:38px;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:900;cursor:pointer;border:1px solid #55728a;background:#18394e;color:white}.mroActions .mroDelete{border-color:#a94e53;background:#51252a}.mroActions .mroCheckToggle{border-color:#3997e3;background:#184b78}.mroCard.mroNeedsCheck{background:#123e70;border-color:#3ba5ff;box-shadow:inset 0 0 0 1px rgba(85,174,255,.32)}.mroCard.mroNeedsCheck .mroTop span{color:#e2efff}.mroTags .mroNeedsBadge{background:#2781cd;color:#fff;font-weight:900;letter-spacing:.02em}.mroActions button:focus-visible{outline:2px solid #fff;outline-offset:2px}#mroCancelEdit[hidden]{display:none!important}.mroSummary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}.mroSummary>div{background:#102b40;border:1px solid #36586f;border-radius:10px;text-align:center;padding:12px}.mroSummary small{display:block;color:#b8c5ce;font-weight:800}.mroSummary b{display:block;font-size:25px;margin-top:5px}.mroSummary .score{background:#123d33;border-color:#35a86b}.mroSummary .score b{color:#8be1b7}@media(max-width:650px){.mroBar{grid-template-columns:1fr 1fr}.mroBar .fieldLabel{grid-column:auto}.mroChecks{grid-template-columns:1fr}.mroTimes{grid-template-columns:1fr}.mroSummary{grid-template-columns:1fr 1fr}.mroTop{display:block}.mroTop strong{display:block;margin-top:6px}}`;
  document.head.appendChild(s);
 }
 function init(){
