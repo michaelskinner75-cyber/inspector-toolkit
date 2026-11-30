@@ -24,35 +24,58 @@ function ensureReportShortcuts(){
  }
  return !!nav.querySelector('[data-home-report-shortcut][data-open="coverage"]')&&!!nav.querySelector('[data-home-report-shortcut][data-open="homeUncheckedDrivers"]');
 }
+const normalize=v=>norm(v).normalize('NFKC').replace(/\s+/g,' ');
+const number=v=>String(v??'').trim().replace(/^0+(?=\d)/,'');
+const header=v=>normalize(v).replace(/[^a-z0-9]/g,'');
+function parseEmployees(data){
+ if(!data.length)throw Error('Employees sheet returned no rows');
+ const h=data[0].map(header),name=h.findIndex(x=>['name','employeename','drivername','fullname','staffname'].includes(x)),num=h.findIndex(x=>['employeenumber','employeeid','staffnumber','payrollnumber','driver number'.replace(' ','')].includes(x));
+ const first=h.findIndex(x=>['firstname','forename'].includes(x)),last=h.findIndex(x=>['lastname','surname'].includes(x));
+ const hasHeader=name>=0||num>=0||first>=0;
+ const depot=h.findIndex(x=>x.includes('depot')||x==='location');
+ const lastChecked=hasHeader?h.findIndex(x=>['datelastchecked','lastchecked','lastcheckdate'].includes(x)):-1;
+ const col=lastChecked>=0?lastChecked:4;
+ if(lastChecked<0&&!data.some(r=>Array.isArray(r)&&r.length>col&&/^\d{4}-\d{2}-\d{2}$/.test(String(r[col]||''))))throw Error('Last checked dates are unavailable or not yet calculated');
+ return data.slice(hasHeader?1:0).filter(Array.isArray).map(r=>({name:String(hasHeader?(name>=0?r[name]:first>=0&&last>=0?[r[first],r[last]].join(' '):r[0]):r[0]||'').trim(),employeeNumber:String(r[hasHeader&&num>=0?num:1]??'').trim(),depot:String(r[hasHeader?depot:2]??'').trim(),lastChecked:String(r[col]??'').trim()})).filter(e=>e.name&&e.employeeNumber);
+}
+async function getSheet(sheet){
+ const url=WEB_APP_URL+(WEB_APP_URL.includes('?')?'&':'?')+'sheet='+encodeURIComponent(sheet)+'&_='+Date.now();
+ const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error(sheet+' HTTP '+response.status);
+ const json=await response.json();if(!Array.isArray(json.data))throw Error(sheet+' did not return a valid list');return json.data;
+}
+function scopeDrivers(roster){
+  let inspector='';try{inspector=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
+  const restricted=['a duncan','ali duncan','alan duncan'].includes(normalize(inspector).replace(/\./g,''));
+  const allowed=new Set(['arbroath','perth','blairgowrie','forfar']);
+  return restricted?roster.filter(e=>allowed.has(normalize(e.depot))):roster;
+}
+let driverCheckRequest;
+function loadDriverChecks(){
+ if(!driverCheckRequest){
+  driverCheckRequest=getSheet('Employees').then(parseEmployees).finally(()=>{driverCheckRequest=null;});
+ }
+ return driverCheckRequest;
+}
+window.InspectorDriverLastChecks={
+ async load(){
+  const roster=await loadDriverChecks();
+  if(!roster.length)throw Error('No employee records could be parsed');
+  const scoped=scopeDrivers(roster);
+  return [...new Map(scoped.map(e=>[number(e.employeeNumber),e])).values()];
+ }
+};
 function ensureUnchecked(){
  const nav=$('reportsChecksNav'),parent=$('reportsChecks');if(!nav||!parent)return false;if($('homeUncheckedDrivers'))return true;
  const btn=document.createElement('button');btn.type='button';btn.dataset.open='homeUncheckedDrivers';btn.textContent='Driver Last Checks';nav.appendChild(btn);
  const section=document.createElement('section');section.id='homeUncheckedDrivers';section.className='section';
  section.innerHTML='<button class="backBtn" data-open="reportsChecks">← Back</button><h2>Driver Last Checks</h2><div class="panel"><p>Latest check dates from the shared Employees sheet.</p><div id="homeUncheckedCount" aria-live="polite"></div><select class="field" id="homeUncheckedDepot" aria-label="Filter by depot"><option value="">All depots</option></select><input class="field" id="homeUncheckedQuery" type="search" placeholder="Search name or employee number"><label for="driverCheckStatus">Check status</label><select class="field" id="driverCheckStatus"><option value="all">All drivers</option><option value="never">Never checked</option><option value="checked">Previously checked</option><option value="range">Last checked within date range</option></select><div id="driverCheckDates" hidden><label for="driverCheckFrom">From</label><input class="field" id="driverCheckFrom" type="date"><label for="driverCheckTo">To</label><input class="field" id="driverCheckTo" type="date"></div><label for="driverCheckSort">Sort by</label><select class="field" id="driverCheckSort"><option value="name">Driver name (A–Z)</option><option value="oldest">Oldest checked first</option><option value="newest">Most recently checked first</option></select><button type="button" id="driverCheckReset">Clear filters</button><button id="homeUncheckedRefresh" type="button">Refresh from Google Sheets</button><div id="homeUncheckedResults" aria-live="polite"></div></div>';
  parent.insertAdjacentElement('afterend',section);
- const normalize=v=>norm(v).normalize('NFKC').replace(/\s+/g,' ');
- const number=v=>String(v??'').trim().replace(/^0+(?=\d)/,'');
- const header=v=>normalize(v).replace(/[^a-z0-9]/g,'');
  let roster=null,busy=false,error='';
- function parseEmployees(data){
-  if(!data.length)throw Error('Employees sheet returned no rows');
-  const h=data[0].map(header),name=h.findIndex(x=>['name','employeename','drivername','fullname','staffname'].includes(x)),num=h.findIndex(x=>['employeenumber','employeeid','staffnumber','payrollnumber','driver number'.replace(' ','')].includes(x));
-  const first=h.findIndex(x=>['firstname','forename'].includes(x)),last=h.findIndex(x=>['lastname','surname'].includes(x));
-  const hasHeader=name>=0||num>=0||first>=0;
-  const depot=h.findIndex(x=>x.includes('depot')||x==='location');
-  const lastChecked=hasHeader?h.findIndex(x=>['datelastchecked','lastchecked','lastcheckdate'].includes(x)):4;
-  const col=lastChecked>=0?lastChecked:4;
-  if(!data.some(r=>Array.isArray(r)&&r.length>col&&/^\d{4}-\d{2}-\d{2}$/.test(String(r[col]||''))))throw Error('Last checked dates are unavailable or not yet calculated');
-  return data.slice(hasHeader?1:0).filter(Array.isArray).map(r=>({name:String(hasHeader?(name>=0?r[name]:first>=0&&last>=0?[r[first],r[last]].join(' '):r[0]):r[0]||'').trim(),employeeNumber:String(r[hasHeader&&num>=0?num:1]??'').trim(),depot:String(r[hasHeader?depot:2]??'').trim(),lastChecked:String(r[col]??'').trim()})).filter(e=>e.name&&e.employeeNumber);
- }
  function renderUnchecked(){
   const box=$('homeUncheckedResults'),count=$('homeUncheckedCount'),select=$('homeUncheckedDepot');
   if(!roster){count.textContent=busy?'Loading employee check dates…':error||'Open to load records.';box.textContent='';return;}
   if(!roster.length){count.textContent='No employee records could be read. Check Employees sheet columns.';box.textContent='';return;}
-  let inspector='';try{inspector=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
-  const restricted=['a duncan','ali duncan','alan duncan'].includes(normalize(inspector).replace(/\./g,''));
-  const allowed=new Set(['arbroath','perth','blairgowrie','forfar']);
-  const scoped=restricted?roster.filter(e=>allowed.has(normalize(e.depot))):roster;
+  const scoped=scopeDrivers(roster);
   const selected=select.value,depots=[...new Set(scoped.map(e=>e.depot).filter(Boolean))].sort();
   const opts=['<option value="">All depots</option>',...depots.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>')].join('');
   if(select.dataset.options!==opts){select.innerHTML=opts;select.dataset.options=opts;select.value=depots.includes(selected)?selected:'';}
@@ -78,12 +101,7 @@ function ensureUnchecked(){
   const displayDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):d;
   box.innerHTML=(error?'<p>'+esc(error)+' — showing last successful comparison.</p>':'')+'<p>'+visible.length+' matching drivers • Employees sheet only</p>'+(visible.map(e=>'<div class="homeDriverResult '+(e.lastChecked?'clear':'')+'"><b>'+esc(e.name)+'</b><small>Employee '+esc(e.employeeNumber)+' • '+esc(e.depot||'Depot not recorded')+'</small><div class="homeDriverStatus" style="color:'+(e.lastChecked?'#6fd0a4':'#ffbf66')+'">'+(e.lastChecked?'Last checked: '+esc(displayDate(e.lastChecked)):'Never checked')+'</div></div>').join('')||'<p>No matching drivers.</p>');
  }
- async function getSheet(sheet){
-  const url=WEB_APP_URL+(WEB_APP_URL.includes('?')?'&':'?')+'sheet='+encodeURIComponent(sheet)+'&_='+Date.now();
-  const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error(sheet+' HTTP '+response.status);
-  const json=await response.json();if(!Array.isArray(json.data))throw Error(sheet+' did not return a valid list');return json.data;
- }
- async function refresh(){if(busy)return;busy=true;error='';$('homeUncheckedRefresh').disabled=true;renderUnchecked();try{const nextRoster=parseEmployees(await getSheet('Employees'));if(!nextRoster.length)throw Error('No employee records could be parsed');roster=nextRoster;}catch(e){error='Google Sheets comparison failed: '+e.message;}finally{busy=false;$('homeUncheckedRefresh').disabled=false;renderUnchecked();}}
+ async function refresh(){if(busy)return;busy=true;error='';$('homeUncheckedRefresh').disabled=true;renderUnchecked();try{const nextRoster=await loadDriverChecks();if(!nextRoster.length)throw Error('No employee records could be parsed');roster=nextRoster;}catch(e){error='Google Sheets comparison failed: '+e.message;}finally{busy=false;$('homeUncheckedRefresh').disabled=false;renderUnchecked();}}
  document.addEventListener('click',e=>{if(e.target.closest('[data-open="homeUncheckedDrivers"]')){renderUnchecked();refresh();}});
  document.addEventListener('inspector-hub-login-change',()=>{ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';renderUnchecked();});
  window.addEventListener('storage',e=>{if(e.key==='activeInspector'){ $('homeUncheckedDepot').value='';$('homeUncheckedQuery').value='';renderUnchecked();}});

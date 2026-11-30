@@ -111,6 +111,64 @@ function build(){
  if(!$('michaelDayPlanner')){
   const sec=document.createElement('section');sec.id='michaelDayPlanner';sec.className='section';
   sec.innerHTML='<button class="backBtn" data-open="home">← Back</button><div class="dpBox"><h2 id="dpTitle">DAY PLANNER</h2><p class="dpMuted">Tap a service to add it. No location or times needed. Your notes and planned services save to Google Sheets.</p><div class="dpFields"><label>Plan date<input id="dpDate" type="date"></label></div><p id="dpStatus" class="dpStatus"></p><div class="dpBtns"><button id="dpRefresh" class="dpBtn">REFRESH FROM GOOGLE SHEETS</button><button id="dpCopyServices" class="dpBtn primary" type="button">COPY SERVICES TO TEXT</button><button id="dpDownloadPrintable" class="dpBtn primary" type="button">⬇ DOWNLOAD PRINTABLE (50 × 180 mm)</button><button id="dpToggleServices" class="dpBtn" type="button" aria-controls="dpServicesPanel" aria-expanded="true">HIDE SERVICES NEEDING ATTENTION</button></div></div><div class="dpColumns" id="dpColumns"><div class="dpBox dpSearchBox" id="dpServicesPanel"><h3>Services needing attention</h3><div class="dpFields"><label>Search<input id="dpSearch" placeholder="Service or place"></label></div><label class="dpWeekFilter"><input id="dpWeekFilter" type="checkbox">Not checked in the last 7 days</label><div id="dpServices" class="dpList"></div></div><div class="dpBox"><h3>Services in your plan (<span id="dpCount">0</span>)</h3><div id="dpPlanned"></div></div></div>';
+  const drivers=document.createElement('details');
+  drivers.className='dpBox dpSearchBox';
+  drivers.innerHTML=`<summary><strong>Drivers needing attention</strong></summary>
+   <p class="dpMuted">Drivers never checked or last checked more than 14 days ago.</p>
+   <div class="dpFields">
+    <label>Depot<select id="dpDriverDepot"><option value="">All depots</option></select></label>
+    <label>Search drivers<input id="dpDriverSearch" type="search" placeholder="Name or employee number"></label>
+   </div>
+   <p id="dpDriverStatus" class="dpMuted" role="status"></p>
+   <div id="dpDriverList" class="dpList"></div>`;
+  let driversToCheck=[],loaded=false;
+  function showDrivers(){
+   const depot=drivers.querySelector('#dpDriverDepot').value;
+   const query=str(drivers.querySelector('#dpDriverSearch').value).toLowerCase();
+   const matches=driversToCheck.filter(d=>(!depot||d.depot===depot)&&
+    (d.name.toLowerCase().includes(query)||d.employeeNumber.toLowerCase().includes(query)));
+   drivers.querySelector('#dpDriverList').innerHTML=matches.map(d=>{
+    const last=d.lastChecked;
+    const label=last?'Last checked '+last.slice(8,10)+'/'+last.slice(5,7)+'/'+last.slice(0,4):'Never checked';
+    return `<div class="dpItem"><div class="dpText"><strong>${esc(d.name)}</strong>
+     <div class="dpMuted">${esc(d.depot||'Depot not recorded')} · Employee ${esc(d.employeeNumber)}</div>
+     <div class="dpMuted">${esc(label)}</div></div></div>`;
+   }).join('')||(loaded?'<p class="dpMuted">No matching drivers need attention.</p>':'');
+  }
+  let loading=false;
+  async function refreshDrivers(){
+   if(!drivers.open||loading)return;
+   const owner=person;
+   const message=drivers.querySelector('#dpDriverStatus');
+   loading=true;
+   message.textContent='Loading driver check dates…';
+   try{
+    const roster=await window.InspectorDriverLastChecks.load();
+    if(owner!==person||!drivers.isConnected)return;
+    const cutoff=new Date();
+    cutoff.setDate(cutoff.getDate()-14);
+    const cutoffDate=iso(cutoff);
+    driversToCheck=roster.filter(d=>!d.lastChecked||(/^\d{4}-\d{2}-\d{2}$/.test(d.lastChecked)&&d.lastChecked<cutoffDate))
+     .sort((a,b)=>a.lastChecked.localeCompare(b.lastChecked)||a.name.localeCompare(b.name));
+    const select=drivers.querySelector('#dpDriverDepot'),selected=select.value;
+    const depots=[...new Set(roster.map(d=>d.depot).filter(Boolean))].sort();
+    select.replaceChildren(new Option('All depots',''),...depots.map(d=>new Option(d,d)));
+    select.value=depots.includes(selected)?selected:'';
+    loaded=true;
+    message.textContent='';
+    showDrivers();
+   }catch(e){
+    message.textContent=loaded?'Could not refresh driver check dates. Showing the last loaded results.':'Could not load driver check dates. Use Refresh from Google Sheets to retry.';
+   }finally{
+    loading=false;
+   }
+  }
+  sec.appendChild(drivers);
+  drivers.addEventListener('toggle',refreshDrivers);
+  drivers.querySelector('#dpDriverDepot').addEventListener('change',showDrivers);
+  drivers.querySelector('#dpDriverSearch').addEventListener('input',showDrivers);
+  sec.querySelector('#dpRefresh').addEventListener('click',refreshDrivers);
+  sec.addEventListener('dp-open',refreshDrivers);
   host.appendChild(sec);
  }
  $('dpDate').value=date;$('dpTitle').textContent=person.toUpperCase()+'’S DAY PLANNER';$('dpSearch').value=query;$('dpWeekFilter').checked=weekFilter;
@@ -165,7 +223,7 @@ function render(){
 function visibility(){
  const who=inspector();
  if(!who){if($('michaelDayPlanner')?.classList.contains('active')&&typeof openSection==='function')openSection('home');$('michaelDayPlanner')?.remove();$('dpNavButton')?.remove();person='';return;}
- if(who!==person){person=who;date=iso(new Date());query='';try{servicesVisible=localStorage.getItem('inspectorDayPlannerServicesVisible:'+who)!=='false';weekFilter=localStorage.getItem('inspectorDayPlannerWeekFilter:'+who)==='true';}catch(e){servicesVisible=true;weekFilter=false;}status='Loading Google Sheets…';}
+ if(who!==person){$('michaelDayPlanner')?.remove();person=who;date=iso(new Date());query='';try{servicesVisible=localStorage.getItem('inspectorDayPlannerServicesVisible:'+who)!=='false';weekFilter=localStorage.getItem('inspectorDayPlannerWeekFilter:'+who)==='true';}catch(e){servicesVisible=true;weekFilter=false;}status='Loading Google Sheets…';}
  build();render();if(!requesting){requesting=true;refresh().finally(()=>requesting=false);}
 }
 function init(){
@@ -173,7 +231,7 @@ function init(){
  document.addEventListener('inspector-hub-login-change',visibility);
  window.addEventListener('storage',e=>{if(e.key==='activeInspector'||e.key==='michaelLoginExpiresAt')visibility();if(e.key===CACHE||e.key===PENDING){local();render();}});
  document.addEventListener('click',e=>{
-  const t=e.target;if(t.closest?.('[data-open="michaelDayPlanner"]')){setTimeout(visibility,30);return;}if(!person)return;
+  const t=e.target;if(t.closest?.('[data-open="michaelDayPlanner"]')){setTimeout(()=>{visibility();$('michaelDayPlanner')?.dispatchEvent(new Event('dp-open'));},30);return;}if(!person)return;
   const b=t.closest?.('[data-dp-add],[data-dp-save],[data-dp-done],[data-dp-remove]');
   if(b){
    const sv=b.dataset.dpAdd||b.dataset.dpSave||b.dataset.dpDone||b.dataset.dpRemove;
