@@ -34,6 +34,7 @@ function timesLink(s){
  const route=str(window.InspectorCoverageTimetableUrl?.(s)||'');
  return /^https:\/\/(?:www\.)?bustimes\.org\/services\/[a-z0-9/_-]+(?:\?[a-z0-9=&_%.-]*)?$/i.test(route)?route:'';
 }
+const isCustomTask=id=>id.startsWith('task:');
 function parse(rows){
  const result={};
  (rows||[]).forEach(r=>{
@@ -41,7 +42,10 @@ function parse(rows){
   const p=str(r[1]),d=str(r[2]),id=str(r[3]);if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!id)return;
   const k=key(p,d,id),at=str(r[0]),event=str(r[5]);
   if(result[k]&&result[k].stamp>at)return;
-  result[k]={stamp:at,person:p,date:d,serviceId:id,code:str(r[4]),route:str(r[6]),notes:str(r[7]),done:str(r[8])==='YES',deleted:event==='REMOVE',tx:str(r[9])};
+  const custom=isCustomTask(id);
+  const code=custom?str(r[4]).replace(/^Task: /,''):str(r[4]);
+  const notes=custom?str(r[7]).replace(/^Notes: /,''):str(r[7]);
+  result[k]={stamp:at,person:p,date:d,serviceId:id,code,route:str(r[6]),notes,done:str(r[8])==='YES',deleted:event==='REMOVE',tx:str(r[9])};
  });
  return result;
 }
@@ -95,7 +99,11 @@ function change(s,event,notes,done){
  const old=data[entryKey]||s;
  const stamp=new Date().toISOString(),tx=stamp+'-'+Math.random().toString(36).slice(2,10);
  const item={stamp,person,date,serviceId:id,code:str(s.code||old.code),route:str(s.route||old.route),notes:str(notes??old?.notes),done:done??old?.done??false,deleted:event==='REMOVE',tx};
- const row=[stamp,person,date,id,item.code,event,item.route,item.notes,item.done?'YES':'NO',tx];
+ // Prefix free text in Sheet rows so leading '=' stays literal.
+ const custom=isCustomTask(id);
+ const code=custom?'Task: '+item.code:item.code;
+ const savedNotes=custom&&item.notes?'Notes: '+item.notes:item.notes;
+ const row=[stamp,person,date,id,code,event,item.route,savedNotes,item.done?'YES':'NO',tx];
  data[entryKey]=item;
  if(event==='NOTES'||event==='REMOVE')drafts.delete(entryKey);
  pending.push({...item,item,row,sent:false});keep();render();sync();
@@ -143,6 +151,8 @@ function style(){
   #michaelDayPlanner .dpBtn:disabled{opacity:.55;cursor:default}
   #michaelDayPlanner .dpWeekFilter{flex-direction:row;align-items:center;gap:8px;margin:10px 0;cursor:pointer}
   #michaelDayPlanner .dpWeekFilter input{width:18px;min-height:18px;height:18px;flex:none;accent-color:#eab758}
+  #michaelDayPlanner .dpTaskForm{margin-top:10px}
+  #michaelDayPlanner .dpTaskForm .dpBtns{margin-top:8px}
   #michaelDayPlanner .dpNotes{margin-top:8px;font-size:13px}
   #michaelDayPlanner .dpNotes summary{cursor:pointer}
   #michaelDayPlanner .dpTag,#michaelDayPlanner .dpCount{font-size:12px;color:#ffd38c}
@@ -155,7 +165,7 @@ function style(){
    #michaelDayPlanner .dpHeader{grid-template-columns:minmax(0,1fr)}
   }
   @media print{
-   #michaelDayPlanner .dpSearchBox,#michaelDayPlanner .dpBtn,#michaelDayPlanner .backBtn{display:none!important}
+   #michaelDayPlanner .dpSearchBox,#michaelDayPlanner .dpTaskForm,#michaelDayPlanner .dpBtn,#michaelDayPlanner .backBtn{display:none!important}
    #michaelDayPlanner .dpColumns{display:block}
   }
  `;
@@ -179,7 +189,18 @@ function build(){
     </div>
    </header>
    <div class="dpColumns">
-    <section class="dpBox"><h3>Your plan <span id="dpCount" class="dpCount">0</span></h3><div id="dpPlanned"></div></section>
+    <section class="dpBox">
+     <h3>Your plan <span id="dpCount" class="dpCount">0</span></h3>
+     <button id="dpAddCustomTask" type="button" class="dpBtn primary" aria-controls="dpTaskForm" aria-expanded="false">Add custom task</button>
+     <form id="dpTaskForm" class="dpTaskForm" hidden>
+      <label>Task<input id="dpTaskTitle" type="text" required></label>
+      <div class="dpBtns">
+       <button type="submit" class="dpBtn primary">Add to planner</button>
+       <button id="dpCancelTask" type="button" class="dpBtn">Cancel</button>
+      </div>
+     </form>
+     <div id="dpPlanned"></div>
+    </section>
     <div id="dpAttention">
      <details class="dpBox dpSearchBox" id="dpServicesPanel">
       <summary>Services needing attention</summary>
@@ -189,6 +210,36 @@ function build(){
      </details>
     </div>
    </div>`;
+  const addTask=sec.querySelector('#dpAddCustomTask');
+  const taskForm=sec.querySelector('#dpTaskForm');
+  const taskTitle=sec.querySelector('#dpTaskTitle');
+  function closeTaskForm(){
+   taskForm.reset();
+   taskTitle.setCustomValidity('');
+   taskForm.hidden=true;
+   addTask.setAttribute('aria-expanded','false');
+   addTask.focus();
+  }
+  addTask.addEventListener('click',()=>{
+   if(!taskForm.hidden){closeTaskForm();return;}
+   taskForm.hidden=false;
+   addTask.setAttribute('aria-expanded','true');
+   taskTitle.focus();
+  });
+  sec.querySelector('#dpCancelTask').addEventListener('click',closeTaskForm);
+  taskTitle.addEventListener('input',()=>taskTitle.setCustomValidity(''));
+  taskForm.addEventListener('submit',e=>{
+   e.preventDefault();
+   if(!person||inspector()!==person)return;
+   const title=str(taskTitle.value);
+   if(!title){
+    taskTitle.setCustomValidity('Enter a task.');
+    taskTitle.reportValidity();
+    return;
+   }
+   change({id:'task:'+crypto.randomUUID(),code:title},'ADD','',false);
+   closeTaskForm();
+  });
   const servicesPanel=sec.querySelector('#dpServicesPanel');
   servicesPanel.open=servicesVisible;
   servicesPanel.addEventListener('toggle',()=>{
@@ -316,13 +367,15 @@ function render(){
  $('dpCount').textContent=items.length;
  list.innerHTML=items.map(p=>{
   const driver=p.serviceId.startsWith('driver:');
-  const service=driver?null:all.find(s=>s.id===p.serviceId);
-  const url=driver?'':timesLink(service||p);
+  const custom=isCustomTask(p.serviceId);
+  const label=custom?'Custom task':driver?'Driver':'Service';
+  const service=driver||custom?null:all.find(s=>s.id===p.serviceId);
+  const url=driver||custom?'':timesLink(service||p);
   const id=esc(p.serviceId),note=drafts.get(key(person,date,p.serviceId))??p.notes;
   const subtitle=driver?[p.route,'Employee '+p.serviceId.slice(7)].filter(Boolean).join(' · '):p.route;
   return `<article class="dpPlanItem">
    <div class="dpItem"><div class="dpText">
-    <span class="dpTag">${driver?'Driver':'Service'}${p.done?' · Complete':p.date<date?' · Carried forward':''}</span>
+    <span class="dpTag">${label}${p.done?' · Complete':p.date<date?' · Carried forward':''}</span>
     <strong>${esc(p.code)}</strong><div class="dpMuted">${esc(subtitle)}</div>
    </div><button type="button" class="dpBtn${p.done?'':' primary'}" data-dp-done="${id}">${p.done?'Undo':'Mark complete'}</button></div>
    <div class="dpBtns">
@@ -335,7 +388,7 @@ function render(){
     <button type="button" class="dpBtn" data-dp-save="${id}">Save notes</button>
    </details>
   </article>`;
- }).join('')||'<p class="dpMuted">Add a service or driver from the attention lists.</p>';
+ }).join('')||'<p class="dpMuted">Add a custom task or choose a service or driver from the attention lists.</p>';
  if(focusedNote){
   const replacement=[...list.querySelectorAll('[data-dp-note]')].find(el=>el.dataset.dpNote===focusedNote);
   if(replacement){replacement.focus({preventScroll:true});replacement.setSelectionRange(...selection);}
