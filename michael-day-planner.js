@@ -1,4 +1,4 @@
-/* Inspector Hub: Michael and Drew day planners, shared via Google Sheets append-only event log. */
+/* Inspector Hub: Inspector day planners, shared via Google Sheets append-only event log. */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id),str=v=>String(v??'').trim();
@@ -9,6 +9,7 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 function inspector(){
  let name='';try{name=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
  name=str(name);if(/^(?:m\.?\s*skinner|michael\s+skinner)$/i.test(name)&&Number(localStorage.getItem('michaelLoginExpiresAt')||0)>Date.now())return'Michael';
+ if(/^(?:a\.?|ali|alan)\s+duncan$/i.test(name))return 'Ali';
  return /^(?:drew(?:\s+fairbairn)?|a\.?\s*fairbairn|ali\s+fairbairn)$/i.test(name)?'Drew':'';
 }
 function local(){
@@ -19,10 +20,14 @@ function keep(){
  try{localStorage.setItem(CACHE,JSON.stringify(data));localStorage.setItem(PENDING,JSON.stringify(pending));}catch(e){status='Local storage unavailable — check cloud connection';}
 }
 function key(p,d,s){return p+'|'+d+'|'+s;}
+function aliService(service,model){
+ return model.strathtayService(service)&&/\b(?:arbroath|perth|blairgowrie|forfar)\b/i.test(service.route);
+}
 function services(){
  const m=window.InspectorCoverageModel;if(!m)return[];
  const now=new Date(),MS=86400000;
- return m.status(m.defs()).filter(m.fifeService).map(s=>{
+ const inArea=person==='Ali'?s=>aliService(s,m):m.fifeService;
+ return m.status(m.defs()).filter(inArea).map(s=>{
   const last=m.date(s.item?.date||s.original?.date||'');
   const dt=last?new Date(last+'T12:00:00'):null;
   const days=dt&&!isNaN(dt)?Math.floor((Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(dt.getFullYear(),dt.getMonth(),dt.getDate()))/MS):Infinity;
@@ -38,7 +43,7 @@ const isCustomTask=id=>id.startsWith('task:');
 function parse(rows){
  const result={};
  (rows||[]).forEach(r=>{
-  if(!Array.isArray(r)||r.length<7||!['Michael','Drew'].includes(str(r[1])))return;
+  if(!Array.isArray(r)||r.length<7||!['Michael','Drew','Ali'].includes(str(r[1])))return;
   const p=str(r[1]),d=str(r[2]),id=str(r[3]);if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!id)return;
   const k=key(p,d,id),at=str(r[0]),event=str(r[5]);
   if(result[k]&&result[k].stamp>at)return;
@@ -323,7 +328,7 @@ function build(){
 }
 function serviceText(){
  const all=services(),today=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric'});
- return ['STAGECOACH EAST SCOTLAND — SERVICE CHECK STATUS','Report date: '+today,'Total services: '+all.length,'',...all.map(s=>{
+ return ['STAGECOACH EAST SCOTLAND — SERVICE CHECK STATUS',...(person==='Ali'?['Arbroath, Perth, Blairgowrie and Forfar']:[]),'Report date: '+today,'Total services: '+all.length,'',...all.map(s=>{
   const last=s.last?'Last checked: '+s.last+' | Days since last check: '+(Number.isFinite(s.days)?s.days:'Unknown'):'Never checked';
   return 'Service '+str(s.code)+' — '+str(s.route)+'\n'+last;
  })].join('\n\n');
@@ -436,7 +441,7 @@ function init(){
   
  });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){visibility();}});
- document.addEventListener('inspector-service-master-updated',render);
+ window.addEventListener('inspector-service-master-updated',render);
  const previous=window.renderAll;if(typeof previous==='function'&&!previous.inspectorDayPlannerWrapped){
   const wrapped=function(...args){const x=previous.apply(this,args);render();return x;};wrapped.inspectorDayPlannerWrapped=true;window.renderAll=wrapped;
  }
