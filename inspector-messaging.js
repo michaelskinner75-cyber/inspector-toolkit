@@ -6,11 +6,11 @@ const ENDPOINT=''; // Set to the separate, deployed Apps Script /exec URL.
 const GOOGLE_CLIENT_ID=''; // Public OAuth web client ID; never place the client secret here.
 const USERS=['M Skinner','A Fairbairn','A Duncan'];
 const names={'M Skinner':'Michael Skinner','A Fairbairn':'Drew Fairbairn','A Duncan':'Ali Duncan','group':'All inspectors'};
-const me=()=>{const x=typeof getInspector==='function'?getInspector():'';return USERS.includes(x)?x:'';};
+const me=()=>{const x=typeof getInspector==='function'?getInspector():'';return USERS.includes(x)&&document.getElementById('loginPage')?.classList.contains('hidden')?x:'';};
 const $=id=>document.getElementById(id);
 let actor='',session='',rows=[],thread='group',busy=false,loading=false,editing='',generation=0,lastSync=0,failedSend=null;
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;};
-function reset(restore=false){actor=me();session='';try{if(restore&&actor){const saved=JSON.parse(sessionStorage.getItem('imSession')||'null');if(saved?.actor===actor&&saved.expires>Date.now())session=saved.session;}else sessionStorage.removeItem('imSession');}catch(e){}rows=[];thread='group';editing='';failedSend=null;generation++;lastSync=0;if($('imBody')){$('imBody').value='';$('imStatus').textContent='';render();}}
+function reset(restore=false){if(!restore&&actor&&session&&ENDPOINT){fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'logout',actor,session}),keepalive:true}).catch(()=>{});}actor=me();session='';try{if(restore&&actor){const saved=JSON.parse(sessionStorage.getItem('imSession')||'null');if(saved?.actor===actor&&saved.expires>Date.now())session=saved.session;}else sessionStorage.removeItem('imSession');}catch(e){}rows=[];thread='group';editing='';failedSend=null;generation++;lastSync=0;if($('imBody')){$('imBody').value='';$('imStatus').textContent='';render();}}
 function checkActor(){if(actor!==me())reset();return actor;}
 function status(s){$('imStatus').textContent=s;}
 function setBusy(v){busy=v;['imSend','imUnlock','imRefresh','imCancel'].forEach(id=>{if($(id))$(id).disabled=v;});$('imBody').disabled=v; }
@@ -29,7 +29,7 @@ async function api(action,data={}){
 }
 const inThread=(r,t)=>t==='group'?r.to==='group':r.to!=='group'&&((r.from===actor&&r.to===t)||(r.from===t&&r.to===actor));
 const unread=(r)=>r.from!==actor&&!r.read;
-const active=()=>$('inspectorMessages')?.classList.contains('active')&&!document.hidden;
+const active=()=>$('inspectorMessages')?.classList.contains('active')&&!document.hidden&&$('loginPage')?.classList.contains('hidden');
 function render(){
  const tile=$('imTile');if(!tile)return;
  tile.hidden=!actor;
@@ -135,11 +135,12 @@ function init(){
  $('imUnlock').onclick=unlock;$('imRefresh').onclick=()=>refresh(true);$('imSend').onclick=send;$('imCancel').onclick=()=>{editing='';$('imBody').value='';render();};
  tile.addEventListener('click',()=>{checkActor();render();setTimeout(()=>{refresh(true);markVisible();},0);});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkActor();refresh(true);}});
+ document.addEventListener('click',e=>{if(e.target.closest('#changeInspectorBtn'))reset();},true);
  document.addEventListener('inspector-hub-login-change',()=>{checkActor();refresh(true);});
  window.addEventListener('storage',e=>{if(e.key==='activeInspector')checkActor();});
  if(GOOGLE_CLIENT_ID){const script=el('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=render;script.onerror=()=>status('Google sign-in could not load.');document.head.append(script);}
  setInterval(()=>{checkActor();refresh();},3000);
  reset(true);refresh(true);
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+if(document.readyState==='complete')init();else window.addEventListener('load',init);
 })();
