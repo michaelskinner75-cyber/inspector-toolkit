@@ -5,7 +5,7 @@ if(window.sharedInspectorChat)return;window.sharedInspectorChat=true;
 const SHEET='Inspector Chat',CACHE='inspectorChatRowsV1',QUEUE='inspectorChatPendingV1';
 const $=id=>document.getElementById(id),str=v=>String(v??''),uid=()=>crypto.randomUUID();
 const labels={'M Skinner':'Michael Skinner','A Fairbairn':'Drew Fairbairn','A Duncan':'Ali Duncan'};
-function inspector(){const n=str(typeof getInspector==='function'?getInspector():'').trim();return n&&n!=='Other'&&$('loginPage')?.classList.contains('hidden')?n:'';}
+function inspector(){const n=str(typeof getInspector==='function'?getInspector():'').trim();return Object.prototype.hasOwnProperty.call(labels,n)&&$('loginPage')?.classList.contains('hidden')?n:'';}
 function readLocal(k,f){try{return JSON.parse(localStorage.getItem(k)||'null')??f;}catch(e){return f;}}
 function writeLocal(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 let remote=readLocal(CACHE,[]),pending=readLocal(QUEUE,[]),person='',edit='',loaded=false,working=false,refreshAt=0,error='',showCount=80;
@@ -119,7 +119,7 @@ function init(){
  machine.append(section);
  $('icSend').onclick=send;$('icCancel').onclick=clear;$('icRefresh').onclick=()=>sync(true);
  $('icOlder').onclick=()=>{showCount+=80;render();markRead();};
- tile.onclick=()=>{checkPerson();setTimeout(()=>{render();markRead();sync(true);},0);};
+ tile.onclick=()=>{checkPerson();setTimeout(()=>{render();$('icList').scrollTop=$('icList').scrollHeight;markRead();sync(true);},0);};
  document.addEventListener('inspector-hub-login-change',checkPerson);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkPerson();sync(true);}});
  setInterval(()=>{checkPerson();sync();},3000);checkPerson();
