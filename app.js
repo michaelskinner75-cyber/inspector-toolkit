@@ -32,6 +32,7 @@ function ensureCloudProgress(){
     '#home .hubCloudProgressLabel{color:#dce7ef}',
     '#home .hubCloudProgressState{color:#edc17b;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:10px}',
     '#home .hubCloudProgressTrack{position:relative;width:100%;height:10px;border:1px solid #466681;background:#20394d;box-sizing:border-box;border-radius:99px;overflow:hidden}',
+    '#home .hubCloudProgressDetail{margin-top:7px;font-size:12px}',
     '#home .hubCloudProgressFill{width:0;height:100%;border-radius:99px;background:#e9b458;transition:width .2s ease}',
     '#home .hubCloudProgressTrack.isComplete .hubCloudProgressFill{background:#45b682}',
     '#home .hubCloudProgressTrack.isBusy::after{content:"";position:absolute;inset:0 auto 0 -30%;width:28%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.32),transparent);animation:hubCloudScan 1.5s linear infinite}',
@@ -40,7 +41,7 @@ function ensureCloudProgress(){
    ].join('');
    document.head.appendChild(style);
   }
-  status.innerHTML='<div class="hubCloudProgressHead"><strong class="hubCloudProgressLabel">GOOGLE SHEETS</strong><span class="hubCloudProgressState" id="hubCloudProgressState">READY</span></div><div class="hubCloudProgressTrack" id="hubCloudProgressTrack" role="progressbar" aria-label="Shared cloud data synchronisation" aria-valuemin="0" aria-valuemax="100"><div class="hubCloudProgressFill" id="hubCloudProgressFill"></div></div>';
+  status.innerHTML='<div class="hubCloudProgressHead"><strong class="hubCloudProgressLabel">GOOGLE SHEETS</strong><span class="hubCloudProgressState" id="hubCloudProgressState">READY</span></div><div class="hubCloudProgressTrack" id="hubCloudProgressTrack" role="progressbar" aria-label="Shared cloud data synchronisation" aria-valuemin="0" aria-valuemax="100"><div class="hubCloudProgressFill" id="hubCloudProgressFill"></div></div><div class="hubCloudProgressDetail" id="hubCloudProgressDetail" aria-live="polite" hidden></div>';
  }
  return status;
 }
@@ -70,6 +71,11 @@ function renderCloudProgress(){
  fill.style.width=percentage===null?'0%':percentage+'%';
  if(percentage===null)track.removeAttribute('aria-valuenow');
  else track.setAttribute('aria-valuenow',String(percentage));
+ const detail=$('hubCloudProgressDetail');
+ if(detail){
+  detail.hidden=loading||!cloudReadProgress.failed;
+  detail.textContent=detail.hidden?'':'Could not load: '+cloudReadProgress.failedSheets.join(', ')+'.';
+ }
  status.setAttribute('aria-description',cloudProgressMessage);
 }
 function setStatus(t){cloudProgressMessage=String(t||'');renderCloudProgress();}
@@ -242,9 +248,9 @@ function hydrateCloudCache(){
  if(used)renderAll();
  return used;
 }
-async function fetchCloudSheet(sheet){
+async function fetchCloudSheet(sheet,timeout){
  const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),7000);
+ const timer=setTimeout(()=>controller.abort(),timeout);
  try{
   const joiner=WEB_APP_URL.includes('?')?'&':'?';
   const res=await fetch(WEB_APP_URL+joiner+'sheet='+encodeURIComponent(sheet)+'&_='+Date.now(),{cache:'no-store',signal:controller.signal});
@@ -258,11 +264,14 @@ async function fetchCloudSheet(sheet){
 async function loadCloud(force=false){
  if(cloudLoadPromise)return force?cloudLoadPromise.then(()=>loadCloud(),()=>loadCloud()):cloudLoadPromise;
  const hadCache=hydrateCloudCache();
- cloudReadProgress={active:true,total:sheets.length,done:0,failed:0};
+ cloudReadProgress={active:true,total:sheets.length,done:0,failed:0,failedSheets:[]};
  setStatus(hadCache?'Refreshing cloud data...':'Loading cloud data...');
- const checked=sheets.map(sheet=>Promise.resolve().then(()=>fetchCloudSheet(sheet)).then(
+ const checked=sheets.map(sheet=>fetchCloudSheet(sheet,7000).catch(async()=>{
+  await new Promise(resolve=>setTimeout(resolve,800));
+  return fetchCloudSheet(sheet,20000);
+ }).then(
   value=>{cloudReadProgress.done++;renderCloudProgress();return value;},
-  error=>{cloudReadProgress.done++;cloudReadProgress.failed++;renderCloudProgress();throw error;}
+  error=>{cloudReadProgress.done++;cloudReadProgress.failed++;cloudReadProgress.failedSheets.push(sheet);renderCloudProgress();throw error;}
  ));
  cloudLoadPromise=Promise.allSettled(checked).then(results=>{
   cloudReadProgress.active=false;
