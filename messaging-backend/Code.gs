@@ -3,7 +3,6 @@ const IM_USERS=['M Skinner','A Fairbairn','A Duncan'];
 const IM_HEADER=['Message ID','Sender','Recipient','Created UTC','Body (JSON text)','Edited UTC','Deleted UTC'];
 const IM_READ_HEADER=['Message ID','Inspector','Read UTC'];
 function imHash(s){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');}
-function imEqual(a,b){a=String(a||'');b=String(b||'');let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0;}
 function imJson(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function imError(s){throw new Error(s);}
 function imSheet(name,header){const id=PropertiesService.getScriptProperties().getProperty('IM_SPREADSHEET_ID');if(!id)imError('Messaging has not been configured.');const book=SpreadsheetApp.openById(id);let sheet=book.getSheetByName(name);if(!sheet){sheet=book.insertSheet(name);sheet.appendRow(header);sheet.setFrozenRows(1);}return sheet;}
@@ -15,15 +14,44 @@ function imList(ms,rs,actor){
  const read=new Set(imRows(rs).filter(r=>r[1]===actor).map(r=>String(r[0])));
  return imRows(ms).filter(r=>imVisible(r,actor)).map(r=>({id:String(r[0]),from:r[1],to:r[2],created:String(r[3]),text:JSON.parse(r[4]),edited:!!r[5],read:r[1]===actor||read.has(String(r[0]))}));
 }
+// Google verifies the inspector; no manually entered messaging PIN or password.
+function imGoogleLogin(p,actor){
+ const props=PropertiesService.getScriptProperties();
+ const client=props.getProperty('IM_GOOGLE_CLIENT_ID'),secret=props.getProperty('IM_GOOGLE_CLIENT_SECRET'),origin=props.getProperty('IM_GOOGLE_ORIGIN');
+ const expected=String(props.getProperty('IM_EMAIL_'+actor)||'').trim().toLowerCase();
+ if(!client||!secret||!origin||!expected)imError('Messaging has not been configured.');
+ if(typeof p.authorizationCode!=='string'||!p.authorizationCode||p.authorizationCode.length>4096)imError('Access denied.');
+ const exchange=UrlFetchApp.fetch('https://oauth2.googleapis.com/token',{method:'post',payload:{code:p.authorizationCode,client_id:client,client_secret:secret,redirect_uri:origin,grant_type:'authorization_code'},muteHttpExceptions:true});
+ if(exchange.getResponseCode()!==200)imError('Google sign-in failed. Try again.');
+ const tokens=JSON.parse(exchange.getContentText());
+ if(!tokens.access_token)imError('Google sign-in failed. Try again.');
+ const user=UrlFetchApp.fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+tokens.access_token},muteHttpExceptions:true});
+ if(user.getResponseCode()!==200)imError('Google sign-in failed. Try again.');
+ const identity=JSON.parse(user.getContentText()),email=String(identity.email||'').toLowerCase();
+ const subject=props.getProperty('IM_SUB_'+actor);
+ // Workspace and Gmail addresses are authoritative; other accounts need an explicitly pinned subject.
+ if(!identity.email_verified||!identity.sub||email!==expected||(subject?identity.sub!==subject:!(email.endsWith('@gmail.com')||String(identity.hd||'').toLowerCase()===email.split('@')[1])))imError('Google account does not match this inspector.');
+ const session=Utilities.getUuid()+'-'+Utilities.getUuid(),expires=Date.now()+60*60*1000;
+ CacheService.getScriptCache().put('im_session_'+imHash(session),JSON.stringify({actor,expires,email,sub:identity.sub}),3600);
+ return {session,expires};
+}
+function imSession(p,actor){
+ if(typeof p.session!=='string'||p.session.length>100||!p.session)imError('Session expired. Sign in again.');
+ const value=CacheService.getScriptCache().get('im_session_'+imHash(p.session));
+ if(!value)imError('Session expired. Sign in again.');
+ const record=JSON.parse(value),props=PropertiesService.getScriptProperties();
+ if(record.actor!==actor||record.expires<=Date.now()||record.email!==String(props.getProperty('IM_EMAIL_'+actor)||'').trim().toLowerCase()||(props.getProperty('IM_SUB_'+actor)&&record.sub!==props.getProperty('IM_SUB_'+actor)))imError('Session expired. Sign in again.');
+}
 function doGet(){return imJson({ok:false,error:'Use authenticated messaging requests.'});}
 function doPost(e){
  let lock;
  try{
  if(!e||!e.postData||e.postData.contents.length>50000)imError('Invalid request.');
- const p=JSON.parse(e.postData.contents),actor=p.actor,code=p.code;
- if(!IM_USERS.includes(actor)||typeof code!=='string'||code.length>160)imError('Access denied.');
- const hash=PropertiesService.getScriptProperties().getProperty('IM_HASH_'+actor);
- if(!hash||!imEqual(hash,imHash(code)))imError('Access denied.');
+ const p=JSON.parse(e.postData.contents),actor=p.actor;
+ if(!IM_USERS.includes(actor))imError('Access denied.');
+ const login=p.action==='login'?imGoogleLogin(p,actor):null;
+ if(!login)imSession(p,actor);
+ if(p.action==='logout'){CacheService.getScriptCache().remove('im_session_'+imHash(p.session));return imJson({ok:true});}
  lock=LockService.getScriptLock();if(!lock.tryLock(15000))imError('Messaging is busy. Retry.');
  const ms=imSheet('Inspector Messages',IM_HEADER),rs=imSheet('Inspector Message Reads',IM_READ_HEADER),now=new Date().toISOString();
  const rows=imRows(ms);
@@ -50,15 +78,15 @@ function doPost(e){
  const requested=new Set(p.ids.map(imID)),already=new Set(imRows(rs).filter(r=>r[1]===actor).map(r=>String(r[0])));
  const add=rows.filter(r=>requested.has(String(r[0]))&&imVisible(r,actor)&&r[1]!==actor&&!already.has(String(r[0]))).map(r=>[String(r[0]),actor,now]);
  if(add.length)rs.getRange(rs.getLastRow()+1,1,add.length,3).setValues(add);
- }else if(p.action!=='list')imError('Unknown action.');
+ }else if(p.action!=='list'&&p.action!=='login')imError('Unknown action.');
  SpreadsheetApp.flush();
- return imJson({ok:true,messages:imList(ms,rs,actor)});
+ return imJson({ok:true,messages:imList(ms,rs,actor),...(login||{})});
  }catch(err){
- const allowed=['Invalid request.','Access denied.','Messaging is busy. Retry.','Messaging has not been configured.','Invalid recipient.','Message ID already used.','Message not found.','Message has been deleted.','Invalid read request.','Invalid message ID.','Message must contain 1–2,000 characters.','Unknown action.'];
+ const allowed=['Session expired. Sign in again.','Google sign-in failed. Try again.','Google account does not match this inspector.','Invalid request.','Access denied.','Messaging is busy. Retry.','Messaging has not been configured.','Invalid recipient.','Message ID already used.','Message not found.','Message has been deleted.','Invalid read request.','Invalid message ID.','Message must contain 1–2,000 characters.','Unknown action.'];
  return imJson({ok:false,error:allowed.includes(err.message)?err.message:'Messaging storage error. Retry.'});
  }finally{if(lock&&lock.hasLock())lock.releaseLock();}
 }
-// Owner-only editor function. Creates/reuses a private spreadsheet, generates missing credentials.
+// Owner-only editor function. Creates/reuses a private spreadsheet.
 // Run from Apps Script editor; never expose these codes in the repository or message history.
 function setupInspectorMessaging(){
  const props=PropertiesService.getScriptProperties();
@@ -67,13 +95,6 @@ function setupInspectorMessaging(){
  props.setProperty('IM_SPREADSHEET_ID',book.getId());
  }
  imSheet('Inspector Messages',IM_HEADER);imSheet('Inspector Message Reads',IM_READ_HEADER);
- IM_USERS.forEach(actor=>{
- if(!props.getProperty('IM_HASH_'+actor)){
- const code=Utilities.getUuid()+'-'+Utilities.getUuid();
- props.setProperty('IM_HASH_'+actor,imHash(code));
- console.log(actor+': '+code);
- }
- });
  console.log('Messaging spreadsheet ID: '+props.getProperty('IM_SPREADSHEET_ID'));
 }
-// To rotate a code, delete only IM_HASH_<inspector> in Script Properties, then run setup again.
+// Configure IM_GOOGLE_CLIENT_ID, IM_GOOGLE_CLIENT_SECRET, IM_GOOGLE_ORIGIN and IM_EMAIL_<inspector> in Script Properties.
