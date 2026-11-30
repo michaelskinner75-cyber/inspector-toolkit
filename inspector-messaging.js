@@ -3,26 +3,27 @@
 if(window.inspectorMessagingInstalled)return;
 window.inspectorMessagingInstalled=true;
 const ENDPOINT=''; // Set to the separate, deployed Apps Script /exec URL.
+const GOOGLE_CLIENT_ID=''; // Public OAuth web client ID; never place the client secret here.
 const USERS=['M Skinner','A Fairbairn','A Duncan'];
 const names={'M Skinner':'Michael Skinner','A Fairbairn':'Drew Fairbairn','A Duncan':'Ali Duncan','group':'All inspectors'};
 const me=()=>{const x=typeof getInspector==='function'?getInspector():'';return USERS.includes(x)?x:'';};
 const $=id=>document.getElementById(id);
-let actor='',code='',rows=[],thread='group',busy=false,loading=false,editing='',generation=0,lastSync=0,failedSend=null;
+let actor='',session='',rows=[],thread='group',busy=false,loading=false,editing='',generation=0,lastSync=0,failedSend=null;
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;};
-function reset(){actor=me();code='';rows=[];thread='group';editing='';failedSend=null;generation++;lastSync=0;if($('imBody')){$('imBody').value='';$('imCode').value='';$('imStatus').textContent='';render();}}
+function reset(restore=false){actor=me();session='';try{if(restore&&actor){const saved=JSON.parse(sessionStorage.getItem('imSession')||'null');if(saved?.actor===actor&&saved.expires>Date.now())session=saved.session;}else sessionStorage.removeItem('imSession');}catch(e){}rows=[];thread='group';editing='';failedSend=null;generation++;lastSync=0;if($('imBody')){$('imBody').value='';$('imStatus').textContent='';render();}}
 function checkActor(){if(actor!==me())reset();return actor;}
 function status(s){$('imStatus').textContent=s;}
 function setBusy(v){busy=v;['imSend','imUnlock','imRefresh','imCancel'].forEach(id=>{if($(id))$(id).disabled=v;});$('imBody').disabled=v; }
 async function api(action,data={}){
  const who=actor,epoch=generation;
- if(!ENDPOINT||!who||!code)throw Error('Messaging is not connected or unlocked.');
+ if(!ENDPOINT||!who||(!session&&action!=='login'))throw Error('Messaging is not connected.');
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),20000);
  try {
- const res=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action,actor:who,code,...data}),signal:ctrl.signal,cache:'no-store'});
+ const res=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action,actor:who,session,...data}),signal:ctrl.signal,cache:'no-store'});
  if(!res.ok)throw Error('Connection failed.');
  const out=await res.json();
  if(epoch!==generation||who!==me())throw Error('Inspector changed.');
- if(!out.ok)throw Error(out.error||'Messaging request failed.');
+ if(!out.ok){if(out.error==='Session expired. Sign in again.'){session='';rows=[];try{sessionStorage.removeItem('imSession');}catch(e){}render();}throw Error(out.error||'Messaging request failed.');}
  return out;
  } finally {clearTimeout(timeout);}
 }
@@ -35,10 +36,10 @@ function render(){
  const count=rows.filter(unread).length;
  tile.textContent='Messages'+(count?' ('+count+' new)':'');
  tile.classList.toggle('imUnread',count>0);
- $('imLock').hidden=!!code&&!!ENDPOINT;
- $('imMain').hidden=!code||!ENDPOINT;
- $('imUnlock').disabled=!ENDPOINT||busy;
- $('imSetup').textContent=ENDPOINT?'Enter your individual messaging access code.':'Messaging is awaiting secure Google Sheets setup.';
+ $('imLock').hidden=!!session&&!!ENDPOINT;
+ $('imMain').hidden=!session||!ENDPOINT;
+ $('imUnlock').disabled=!ENDPOINT||!GOOGLE_CLIENT_ID||busy||!window.google?.accounts?.oauth2;
+ $('imSetup').textContent=ENDPOINT&&GOOGLE_CLIENT_ID?'Continue with your work Google account. No messaging PIN is required.':'Messaging is awaiting secure Google Sheets setup.';
  $('imThreads').replaceChildren();
  ['group',...USERS.filter(x=>x!==actor)].forEach(t=>{
  const n=rows.filter(r=>inThread(r,t)&&unread(r)).length;
@@ -68,30 +69,40 @@ function render(){
  if(nearEnd||oldTop===0)list.scrollTop=list.scrollHeight;else list.scrollTop=oldTop;
 }
 async function markVisible(){
- if(!active()||!code||busy||!actor)return;
+ if(!active()||!session||busy||!actor)return;
  const ids=rows.filter(r=>inThread(r,thread)&&unread(r)).map(r=>r.id);
  if(!ids.length)return;
  const epoch=generation,who=actor;
  try{await api('read',{ids});if(epoch!==generation||who!==me())return;rows=rows.map(r=>ids.includes(r.id)?{...r,read:true}:r);render();}catch(e){status('Read status could not sync. It will retry.');}
 }
 async function refresh(force=false){
- if(!checkActor()||!code||loading||busy||document.hidden||(!force&&Date.now()-lastSync<15000))return;
+ if(!checkActor()||!session||loading||busy||document.hidden||(!force&&Date.now()-lastSync<15000))return;
  loading=true;const epoch=generation;
  try{const out=await api('list');if(epoch!==generation)return;rows=out.messages;lastSync=Date.now();render();status('Up to date');await markVisible();}
  catch(e){if(epoch===generation)status('Not synced: '+e.message);}
  finally{loading=false;}
 }
-async function unlock(){
- if(!checkActor()||busy||!ENDPOINT)return;
- const entered=$('imCode').value.trim();if(!entered){status('Enter your access code.');return;}
- code=entered;setBusy(true);const epoch=generation;
- try{const out=await api('list');if(epoch!==generation)return;rows=out.messages;lastSync=Date.now();$('imCode').value='';status('Connected');render();}
- catch(e){if(epoch===generation){code='';status('Could not unlock: '+e.message);render();}}
- finally{setBusy(false);}
+function unlock(){
+ if(!checkActor()||busy||!ENDPOINT||!GOOGLE_CLIENT_ID||!window.google?.accounts?.oauth2)return;
+ const epoch=generation,who=actor;
+ const client=google.accounts.oauth2.initCodeClient({
+ client_id:GOOGLE_CLIENT_ID,scope:'openid email',ux_mode:'popup',
+ select_account:true,
+ callback:async response=>{
+ if(epoch!==generation||who!==me())return;
+ if(!response.code){status('Google sign-in was not completed.');return;}
+ setBusy(true);
+ try{const out=await api('login',{authorizationCode:response.code});if(epoch!==generation)return;session=out.session;rows=out.messages;lastSync=Date.now();try{sessionStorage.setItem('imSession',JSON.stringify({actor,session,expires:out.expires}));}catch(e){}status('Connected');render();}
+ catch(e){if(epoch===generation){session='';status('Could not sign in: '+e.message);render();}}
+ finally{setBusy(false);render();}
  if(epoch===generation)markVisible();
+ },
+ error_callback:()=>status('Google sign-in was cancelled or blocked.')
+ });
+ client.requestCode();
 }
 async function mutate(action,data){
- if(busy||!checkActor()||!code)return;
+ if(busy||!checkActor()||!session)return;
  const epoch=generation;setBusy(true);status('Saving…');
  try{
  const out=await api(action,data);
@@ -119,13 +130,16 @@ function init(){
  const tile=el('button','Messages');tile.id='imTile';tile.type='button';tile.dataset.open='inspectorMessages';
  home.insertBefore(tile,home.firstChild);
  const section=el('section');section.id='inspectorMessages';section.className='section';
- section.innerHTML='<button class="backBtn" data-open="home">← Back</button><h2>Inspector Messages</h2><div id="imLock" class="panel"><p id="imSetup"></p><input id="imCode" class="field" type="password" autocomplete="off" placeholder="Messaging access code"><button class="btn" id="imUnlock" type="button">Unlock messages</button></div><div id="imMain" hidden><div id="imThreads" class="imThreads"></div><h3 id="imHeading"></h3><button id="imRefresh" type="button" class="backBtn">Refresh messages</button><div id="imList" role="log" aria-label="Conversation"></div><div class="imComposer"><textarea id="imBody" class="field" maxlength="2000" placeholder="Write a message…"></textarea><button id="imSend" class="btn" type="button">Send message</button><button id="imCancel" type="button" class="backBtn" hidden>Cancel edit</button></div></div><p id="imStatus" role="status" aria-live="polite"></p>';
+ section.innerHTML='<button class="backBtn" data-open="home">← Back</button><h2>Inspector Messages</h2><div id="imLock" class="panel"><p id="imSetup"></p><button class="btn" id="imUnlock" type="button">Continue with Google</button></div><div id="imMain" hidden><div id="imThreads" class="imThreads"></div><h3 id="imHeading"></h3><button id="imRefresh" type="button" class="backBtn">Refresh messages</button><div id="imList" role="log" aria-label="Conversation"></div><div class="imComposer"><textarea id="imBody" class="field" maxlength="2000" placeholder="Write a message…"></textarea><button id="imSend" class="btn" type="button">Send message</button><button id="imCancel" type="button" class="backBtn" hidden>Cancel edit</button></div></div><p id="imStatus" role="status" aria-live="polite"></p>';
  machine.append(section);
  $('imUnlock').onclick=unlock;$('imRefresh').onclick=()=>refresh(true);$('imSend').onclick=send;$('imCancel').onclick=()=>{editing='';$('imBody').value='';render();};
  tile.addEventListener('click',()=>{checkActor();render();setTimeout(()=>{refresh(true);markVisible();},0);});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkActor();refresh(true);}});
+ document.addEventListener('inspector-hub-login-change',()=>{checkActor();refresh(true);});
+ window.addEventListener('storage',e=>{if(e.key==='activeInspector')checkActor();});
+ if(GOOGLE_CLIENT_ID){const script=el('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=render;script.onerror=()=>status('Google sign-in could not load.');document.head.append(script);}
  setInterval(()=>{checkActor();refresh();},3000);
- reset();
+ reset(true);refresh(true);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
