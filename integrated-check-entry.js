@@ -87,6 +87,9 @@ function fullDayRecords(){
   }
   return records;
 }
+window.inspectorCheckMapRecords=()=>fullDayIsMichael()
+  ?fullDayRecords().filter(entry=>entry.kind==='inspection'||entry.kind==='timing')
+  :[];
 function fullDayValue(label,v){
   const value=String(v??'').trim();
   if(!value||value==='-')return'';

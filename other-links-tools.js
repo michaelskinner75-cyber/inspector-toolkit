@@ -25,7 +25,7 @@ function buildBusStationsSection(){if($('busStations'))return;const machine=docu
 function addBusStationsButton(dest){buildBusStationsSection();let btn=$('busStationsBtn');if(!btn){btn=document.createElement('button');btn.id='busStationsBtn';btn.dataset.open='busStations';btn.innerHTML='<span class="navIcon">🚌</span><span>Bus Stations – All Stances</span>';}dest.appendChild(btn);}
 function loadNearbyTool(){if($('nearbyCheckSuggestionScript'))return;const s=document.createElement('script');s.id='nearbyCheckSuggestionScript';s.src='nearby-check-suggestions.js?v=20260716-197';document.body.appendChild(s);}
 function syncRouteRecorder(dest){let link=$('routeRecorderTool');const allowed=isMichael()&&Number(localStorage.getItem('michaelLoginExpiresAt'))>Date.now();if(!allowed||!dest){link?.remove();return;}if(!link){link=document.createElement('a');link.id='routeRecorderTool';link.className='oltDirectLink';link.href='route-recorder/index.html?v=20261201-9';link.target='_top';link.innerHTML='<span class="navIcon">🎥</span><span>Route Recorder</span>';dest.appendChild(link);}}
-function enforceAccess(){const home=$('home'),nav=home?.querySelector('.nav'),dest=$('otherToolsNav');removeRestricted(nav);removeRestricted(dest);syncRouteRecorder(dest);if(!isMichael()){$('managementToolsBtn')?.remove();$('managementLoginBtn')?.remove();}}
+function enforceAccess(){const home=$('home'),nav=home?.querySelector('.nav'),dest=$('otherToolsNav');removeRestricted(nav);removeRestricted(dest);syncRouteRecorder(dest);window.syncChecksMapTool?.();if(!isMichael()){$('managementToolsBtn')?.remove();$('managementLoginBtn')?.remove();}}
 function moveHomeTools(nav,dest){
  if(!nav||!dest)return;
  for(const id of TARGETS){
