@@ -5,12 +5,13 @@ const el=id=>document.getElementById(id);
 const clean=v=>String(v??'').trim();
 const html=v=>clean(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let signature='',items=[],paused=false,shuffleMode=false,pending=false,loading=null,lastFetch=Date.now(),observer=null;
-const bars=[{section:'checksheet',id:'suggestedChecksBar',view:'suggestedViewport'}];
+const bars=[{section:'iuLiveChecks',id:'suggestedChecksBar',view:'suggestedViewport'}];
+const liveVisible=()=>{const slot=el('iuLiveChecks'),bar=el('importantUpdatesBar');return !!slot&&!slot.hidden&&!!bar&&!bar.hidden;};
 function inspectorScope(){
  let name='';
  try{name=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
  const norm=clean(name).toLowerCase().replace(/\./g,'').replace(/\s+/g,' ');
- if(['m skinner','michael skinner','a fairbairn','drew fairbairn'].includes(norm))return'fife';
+ if(['m skinner','michael skinner','a fairbairn','drew fairbairn','andrew fairbairn'].includes(norm))return'fife';
  if(['a duncan','ali duncan','alan duncan'].includes(norm))return'strathtay';
  return'all';
 }
@@ -96,22 +97,20 @@ function styles(){
 }
 function createBar(info){
  const section=el(info.section);if(!section)return false;
- let bar=el(info.id);if(bar)return true;
+ let bar=el(info.id);if(bar){if(bar.parentElement!==section)section.appendChild(bar);return true;}
  bar=document.createElement('section');bar.id=info.id;bar.className='suggestedChecks';
  bar.setAttribute('aria-label','Combined scrolling service checks and driver advice or reports');
  bar.innerHTML='<div class="suggestedHeader"><strong>🚌 SERVICE CHECKS &amp; DRIVER ACTIONS</strong><span class="suggestedArea">Loading area…</span></div>'+
   '<div class="suggestedToolbar"><div class="suggestedLegend"><span style="--dot:#e25760"><i></i>Never checked</span><span style="--dot:#efbb4f"><i></i>Over 2 weeks</span><span style="--dot:#48b981"><i></i>Within 2 weeks</span></div><div class="suggestedButtons"><button type="button" class="suggestedControl" data-suggested-pause aria-pressed="false">⏸ PAUSE</button><button type="button" class="suggestedControl" data-suggested-shuffle>⤨ SHUFFLE</button></div></div>'+
   '<div class="suggestedViewport" id="'+info.view+'" role="region" tabindex="0" aria-label="One scrolling bar with service checks and driver advice or reports. Tap for timetable or driver details">Loading shared checks…</div>';
- const anchor=el('checkTypeChooser')||section.querySelector('h2');
- if(anchor)anchor.insertAdjacentElement('afterend',bar);
- else section.insertBefore(bar,section.firstChild);
+ section.appendChild(bar);
  return true;
 }
 function setup(){
  if(!window.InspectorCoverageModel)return false;
  styles();
  bars.forEach(createBar);
- // Both former Home Screen tickers have moved here; never show a second bar.
+ // Only the combined ticker inside Important Updates should be shown.
  el('homeSuggestedChecksBar')?.remove();
  el('homeDriverActionViewport')?.closest('.homeDriverActionShell')?.classList.add('inspectionModeHidden');
  el('suggestedChecksBar')?.classList.remove('inspectionModeHidden');
@@ -169,7 +168,7 @@ function shuffleNow(){
  paint();
 }
 function render(){
- if(!setup())return;
+ if(!setup()||!liveVisible())return;
  const model=window.InspectorCoverageModel,scope=inspectorScope();
  const all=model.status(model.defs()).filter(s=>scope==='fife'?model.fifeService(s):scope==='strathtay'?model.strathtayService(s):true);
  const services=all.map(s=>({...s,type:'service',state:classify(s,model)})).sort(orderPriority);
@@ -202,6 +201,7 @@ function start(){
  const coverage=el('coverageList');
  if(coverage&&!observer){observer=new MutationObserver(schedule);observer.observe(coverage,{childList:true});}
  document.addEventListener('inspector-service-master-updated',schedule);
+ document.addEventListener('inspector-live-updates-mode',()=>{if(liveVisible()){schedule();if(Date.now()-lastFetch>90000)refresh();}});
  document.addEventListener('inspector-hub-login-change',()=>{signature='';shuffleMode=false;schedule();});
  window.addEventListener('storage',e=>{if(e.key==='activeInspector'){signature='';shuffleMode=false;schedule();}});
  document.addEventListener('click',e=>{
@@ -212,13 +212,13 @@ function start(){
    window.InspectorHubDriverActions?.open(Number(driver.dataset.unifiedDriverIndex),driver);
    return;
   }
-  if(e.target.closest('[data-open="checksheet"]')){setTimeout(schedule,100);if(Date.now()-lastFetch>90000)setTimeout(refresh,300);}
+  if(e.target.closest('[data-iu-live],[data-open="home"]')&&liveVisible()){setTimeout(schedule,100);if(Date.now()-lastFetch>90000)setTimeout(refresh,300);}
   if(e.target.closest('#sctRefresh,#refreshChecksBtn'))setTimeout(schedule,500);
  });
  document.addEventListener('pointerdown',e=>{if(e.target.closest('.suggestedViewport'))setPaused(true);},{passive:true});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule();});
  setInterval(()=>{
-  if(!document.hidden&&el('checksheet')?.classList.contains('active')&&Date.now()-lastFetch>120000)refresh();
+  if(!document.hidden&&liveVisible()&&el('home')?.classList.contains('active')&&Date.now()-lastFetch>120000)refresh();
   else if(!document.hidden)schedule();
  },60000);
  return true;

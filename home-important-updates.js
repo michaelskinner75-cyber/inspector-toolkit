@@ -8,11 +8,14 @@ const CACHE='inspectorImportantUpdatesLastGoodV1';
 const CATEGORY_CACHE='inspectorImportantUpdatesCategoryV1';
 const CATEGORIES=['Diversions','Services','Drivers to Check','Other Notices'];
 const categoryOf=v=>CATEGORIES.includes(String(v||'').trim())?String(v).trim():'Other Notices';
+const LIVE_CATEGORY='Service Checks & Driver Actions';
+let combinedSelected=localStorage.getItem(CATEGORY_CACHE)===LIVE_CATEGORY;
 let activeCategory=categoryOf(localStorage.getItem(CATEGORY_CACHE));
 const $=id=>document.getElementById(id);
 let current=[],selectedId=null,editing=false,refreshing=false,lastRefresh=0,saving=false,paused=false;
 const name=()=>String((typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector'))||'').trim().toLowerCase().replace(/\s+/g,' ');
 const allowed=()=>/^(m\.?\s*skinner|michael skinner|a\.?\s*fairbairn|drew fairbairn|andrew fairbairn)$/.test(name());
+const canViewLive=()=>allowed()||/^(a\.?\s*duncan|ali duncan|alan duncan|a\.?\s*fairbairn|andrew fairbairn)$/.test(name());
 const safe=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function latest(rows){
  const items=new Map();
@@ -32,11 +35,12 @@ function style(){
  if($('importantUpdatesStyle'))return;
  const s=document.createElement('style');s.id='importantUpdatesStyle';
  s.textContent=`
- #importantUpdatesBar[hidden],#importantUpdatesEditor[hidden]{display:none!important}
+ #importantUpdatesBar[hidden],#importantUpdatesBar [hidden]{display:none!important}
+ #importantUpdatesBar #iuLiveChecks .suggestedChecks{margin:0;border:0;padding:0;background:transparent}
  #importantUpdatesBar{box-sizing:border-box;max-width:100%;margin:12px 0;padding:11px 12px;border-radius:12px;border:1px solid #c47b22;background:#132c40;color:#fff;overflow:hidden}
  #importantUpdatesBar .iuHeading{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:8px}
  #importantUpdatesBar .iuHeading strong{font-size:12px;letter-spacing:.04em;color:#ffcc79}
- #importantUpdatesBar button{border:1px solid #b57c2c;background:#3b2c20;color:#fff;border-radius:8px;padding:7px 12px;min-height:34px;font-size:12px;font-weight:800;cursor:pointer}
+ #importantUpdatesBar button:not(.suggestedDriverCard):not(.suggestedControl){border:1px solid #b57c2c;background:#3b2c20;color:#fff;border-radius:8px;padding:7px 12px;min-height:34px;font-size:12px;font-weight:800;cursor:pointer}
  #importantUpdatesBar .iuCategoryTabs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:9px}
  #importantUpdatesBar .iuCategoryTabs button{background:#173b55;border:1px solid #52748c;color:#eaf2f8;border-radius:8px;padding:7px 9px;min-height:34px;font-size:11px;font-weight:800;flex:1 1 auto;white-space:nowrap}
  #importantUpdatesBar .iuCategoryTabs button[aria-pressed="true"]{background:#ffca79;border-color:#ffca79;color:#14283b}
@@ -65,14 +69,14 @@ function mount(){
  const home=$('home');if(!home)return;
  style();
  const el=document.createElement('div');el.id='importantUpdatesBar';el.hidden=true;
- el.innerHTML='<div class="iuHeading"><strong>📢 IMPORTANT UPDATES</strong><div style="display:flex;gap:7px"><button id="importantUpdatesPause" type="button" aria-pressed="false">⏸ PAUSE</button><button id="importantUpdatesEdit" type="button">EDIT</button></div></div><div class="iuCategoryTabs" role="group" aria-label="Notice category"><button type="button" data-iu-category="Diversions">Diversions</button><button type="button" data-iu-category="Services">Services</button><button type="button" data-iu-category="Drivers to Check">Drivers to Check</button><button type="button" data-iu-category="Other Notices">Other Notices</button></div><div class="iuTrack" aria-label="Important inspector updates"><div class="iuScroll" id="importantUpdatesText"></div><div id="importantUpdatesEmpty" class="iuEmpty" hidden>No notices in this category.</div></div><div id="importantUpdatesEditor" class="iuFields" hidden><div id="iuManageList"></div><div class="iuActions"><button type="button" id="iuAddNew">+ ADD ANNOUNCEMENT</button></div><label for="iuNoticeCategory">Category</label><select id="iuNoticeCategory"><option>Diversions</option><option>Services</option><option>Drivers to Check</option><option>Other Notices</option></select><label for="importantUpdatesTitle">Title (scrolling headline)</label><input id="importantUpdatesTitle" maxlength="200" placeholder="Enter update title"><label for="importantUpdatesInput">Details (shown when title is clicked)</label><textarea id="importantUpdatesInput" maxlength="5000" placeholder="Enter full details…"></textarea><div class="iuActions"><button type="button" id="importantUpdatesSave">SAVE UPDATE</button><button type="button" id="importantUpdatesCancel">CANCEL</button><button type="button" id="importantUpdatesClear">DELETE SELECTED</button><a href="'+URL+'" target="_blank" rel="noopener" style="color:#ffcd83;font-size:12px;align-self:center">View Google Sheet</a></div></div><div id="importantUpdatesStatus" class="iuStatus" role="status"></div>';
+ el.innerHTML='<div class="iuHeading"><strong>📢 IMPORTANT UPDATES</strong><div style="display:flex;gap:7px"><button id="importantUpdatesPause" type="button" aria-pressed="false">⏸ PAUSE</button><button id="importantUpdatesEdit" type="button">EDIT</button></div></div><div class="iuCategoryTabs" role="group" aria-label="Notice category"><button type="button" data-iu-category="Diversions">Diversions</button><button type="button" data-iu-category="Services">Services</button><button type="button" data-iu-category="Drivers to Check">Drivers to Check</button><button type="button" data-iu-category="Other Notices">Other Notices</button><button type="button" data-iu-live>Service Checks &amp; Driver Actions</button></div><div class="iuTrack" aria-label="Important inspector updates"><div class="iuScroll" id="importantUpdatesText"></div><div id="importantUpdatesEmpty" class="iuEmpty" hidden>No notices in this category.</div></div><div id="iuLiveChecks" hidden></div><div id="importantUpdatesEditor" class="iuFields" hidden><div id="iuManageList"></div><div class="iuActions"><button type="button" id="iuAddNew">+ ADD ANNOUNCEMENT</button></div><label for="iuNoticeCategory">Category</label><select id="iuNoticeCategory"><option>Diversions</option><option>Services</option><option>Drivers to Check</option><option>Other Notices</option></select><label for="importantUpdatesTitle">Title (scrolling headline)</label><input id="importantUpdatesTitle" maxlength="200" placeholder="Enter update title"><label for="importantUpdatesInput">Details (shown when title is clicked)</label><textarea id="importantUpdatesInput" maxlength="5000" placeholder="Enter full details…"></textarea><div class="iuActions"><button type="button" id="importantUpdatesSave">SAVE UPDATE</button><button type="button" id="importantUpdatesCancel">CANCEL</button><button type="button" id="importantUpdatesClear">DELETE SELECTED</button><a href="'+URL+'" target="_blank" rel="noopener" style="color:#ffcd83;font-size:12px;align-self:center">View Google Sheet</a></div></div><div id="importantUpdatesStatus" class="iuStatus" role="status"></div>';
  const driver=$('homeSearchWrap')||$('homeGlobalSearch')?.closest('#homeSearchWrap');
  if(driver&&driver.parentElement)driver.before(el);
  else{const p=home.querySelector('.panel');(p||home).appendChild(el);}
  $('importantUpdatesEdit').onclick=()=>{editing=!editing;$('importantUpdatesEditor').hidden=!editing;if(editing){selectedId=null;fillEditor();$('importantUpdatesTitle').focus();}};
  $('iuAddNew').onclick=()=>{selectedId=null;fillEditor();$('importantUpdatesTitle').focus();};
  $('importantUpdatesPause').onclick=()=>{paused=!paused;render();};
- el.querySelector('.iuCategoryTabs').onclick=e=>{const b=e.target.closest('[data-iu-category]');if(!b)return;activeCategory=categoryOf(b.dataset.iuCategory);localStorage.setItem(CATEGORY_CACHE,activeCategory);render();};
+ el.querySelector('.iuCategoryTabs').onclick=e=>{if(e.target.closest('[data-iu-live]')&&canViewLive()){combinedSelected=true;editing=false;localStorage.setItem(CATEGORY_CACHE,LIVE_CATEGORY);render();return;}const b=e.target.closest('[data-iu-category]');if(!b||!allowed())return;combinedSelected=false;activeCategory=categoryOf(b.dataset.iuCategory);localStorage.setItem(CATEGORY_CACHE,activeCategory);render();};
  $('importantUpdatesText').onclick=e=>{const btn=e.target.closest('[data-details]');if(btn)showDetails(btn.dataset.details);};
  $('importantUpdatesCancel').onclick=()=>{editing=false;$('importantUpdatesEditor').hidden=true;};
  $('importantUpdatesSave').onclick=()=>save(false);
@@ -95,8 +99,20 @@ function fillEditor(){
 }
 function render(){
  const el=$('importantUpdatesBar');if(!el)return;
- el.hidden=!allowed();
- if(el.hidden){editing=false;$('importantUpdatesEditor').hidden=true;const d=$('iuDetailsOverlay');if(d)d.hidden=true;return;}
+ const manual=allowed(), live=canViewLive()&&(!manual||combinedSelected);
+ el.hidden=!manual&&!canViewLive();
+ const slot=$('iuLiveChecks');
+ const modeChanged=slot.hidden===live;
+ slot.hidden=!live;
+ el.querySelector('.iuTrack').hidden=live;
+ el.querySelectorAll('[data-iu-category]').forEach(b=>{b.hidden=!manual;b.setAttribute('aria-pressed',String(!live&&b.dataset.iuCategory===activeCategory));});
+ const liveBtn=el.querySelector('[data-iu-live]');liveBtn.hidden=!canViewLive();liveBtn.setAttribute('aria-pressed',String(live));
+ $('importantUpdatesPause').hidden=live;
+ $('importantUpdatesEdit').hidden=live||!manual;
+ $('importantUpdatesStatus').hidden=live||!manual;
+ if(live||!manual){editing=false;$('importantUpdatesEditor').hidden=true;const d=$('iuDetailsOverlay');if(d)d.hidden=true;}
+ if(modeChanged)document.dispatchEvent(new Event('inspector-live-updates-mode'));
+ if(el.hidden||live)return;
  const t=$('importantUpdatesText'),empty=$('importantUpdatesEmpty');if(!t)return;
  const visible=current.filter(x=>categoryOf(x.category)===activeCategory);
  el.querySelectorAll('[data-iu-category]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.iuCategory===activeCategory));});
@@ -170,6 +186,7 @@ function tick(){
 try{const v=localStorage.getItem(CACHE);if(v){const x=JSON.parse(v);current=Array.isArray(x)?x.map(item=>({...item,category:categoryOf(item.category)})):(x?.title?[{id:'cached',title:x.title,details:x.details||'',category:'Other Notices'}]:[]);}}catch(e){current=[];}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tick);else tick();
 document.addEventListener('click',e=>{if(e.target?.closest?.('[data-login-name],#loginBtn,#changeInspectorBtn'))setTimeout(tick,150);});
+document.addEventListener('inspector-hub-login-change',()=>{lastRefresh=0;tick();});
 window.addEventListener('storage',e=>{if(e.key==='activeInspector'){lastRefresh=0;tick();}});
 window.addEventListener('pageshow',()=>{lastRefresh=0;tick();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastRefresh=0;tick();}});
