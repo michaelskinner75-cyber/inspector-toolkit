@@ -93,85 +93,87 @@ function timetableUrl(s){
 // Expose only the exact, route-specific links already used by Service Coverage.
 window.InspectorCoverageTimetableUrl=timetableUrl;
 window.InspectorCoverageFirstDeparture=timetableFirst;
-// Scheduled departure patterns in Stagecoach East Scotland TransXChange data,
-// week of 7–13 December 2026. IDs distinguish routes sharing a service number.
-// Few runs means four or fewer scheduled departures across the route on a running day.
-// Back shift includes departures after midnight and before 03:00.
-const operatingMarkers=new Map([
- ["b1qmo05o", ["Back shift only", "Few runs (Sun)"]], // 1A
- ["be2ktaf", ["Back shift only", "Few runs (Sun)"]], // 2A
- ["b15te0z7", ["Mon–Sat only", "Few runs"]], // 3
- ["bhhu8f2", ["Mon–Sat only", "09:55–13:55", "Few runs"]], // 3A
- ["b1mi4w4t", ["Back shift only (Mon–Sat)"]], // 4B
- ["b1062tdq", ["Back shift only (Mon–Sat)", "Few runs (Mon–Sat)"]], // 4C
- ["b1jddyoe", ["Back shift only (Mon–Sat)"]], // 6A
- ["b11eh1ic", ["Back shift only (Sat)"]], // 7A
- ["bzz92sd", ["Mon–Sat only", "Back shift only (Mon–Fri)"]], // 7B
- ["b16rsq5b", ["Sun only"]], // 7C
- ["b1hst4l0", ["Back shift only (Mon–Sat)"]], // 7D
- ["bmvt0ll", ["Back shift only (Mon–Sat)"]], // 14A
- ["bfdz2gm", ["Mon–Fri only", "Few runs"]], // 8S
- ["bswjygt", ["Sun only", "Few runs"]], // 11A
- ["bhayp37", ["Mon–Fri only", "Few runs"]], // 11S
- ["b1vc2jlk", ["Mon–Sat only", "Morning only", "Few runs"]], // 13A
- ["b1yw6i2e", ["Back shift only (Mon–Sat)"]], // 16B
- ["b1pxihjp", ["Few runs (Sun)"]], // 17
- ["b1l82abg", ["Sun only"]], // 20C
- ["b1ccrokz", ["Mon–Fri only", "Few runs"]], // 21B
- ["b1umyamf", ["Mon–Fri only", "Few runs"]], // 21D
- ["b1bf78gi", ["Mon–Sat only", "Few runs (Sat)"]], // 22
- ["babkb8p", ["Mon–Fri only", "Morning only", "Few runs"]], // 22D
- ["b1apx714", ["Few runs (Sun)"]], // 23
- ["b1xg98ev", ["Sat only", "Back shift only", "Few runs"]], // 23A
- ["b1c3soii", ["Sat only", "After midnight", "Few runs"]], // 23X
- ["b1kxphal", ["Back shift only", "Few runs"]], // X24A
- ["b1xwipk3", ["Sat only", "Few runs"]], // 27
- ["buc1uca", ["Mon–Thu only", "15:55", "Few runs"]], // 27B
- ["b12bc03l", ["Mon–Sat only", "Few runs", "Back shift only (Sat)"]], // 27X
- ["b1snaorg", ["Morning only (Sun)", "Few runs (Sun)"]], // 30A
- ["bfwul7u", ["Back shift only (Mon–Sat)"]], // 30B
- ["b16bvjzr", ["Mon–Fri only", "14:15–16:18"]], // 30C
- ["bvuvboj", ["Back shift only (Mon–Sat)"]], // 32A
- ["b1y91inf", ["Mon–Fri only", "Few runs"]], // 33
- ["b1b3zknr", ["Back shift only"]], // 33A
- ["bojmql6", ["Few runs (Sun)"]], // 34
- ["b8703um", ["Mon–Fri only", "Morning only", "Few runs"]], // 34B
- ["bg06wha", ["Sun only"]], // 34C
- ["b1twxkqx", ["Back shift only (Mon–Sat)"]], // 35A
- ["bctjzah", ["No Saturday service", "Morning only (Mon–Fri)", "Few runs (Mon–Fri)"]], // 36
- ["b8l6ynp", ["Few runs (Sun)"]], // 39
- ["bq5t7ky", ["Back shift only (Mon–Sat)"]], // 39B
- ["b1qycmmj", ["Back shift only (Mon–Sat)"]], // 41
- ["bw0q9ij", ["Back shift only", "Few runs"]], // 41A
- ["b1aoj8yx", ["Back shift only (Mon–Sat)", "Few runs", "Morning only (Sun)"]], // 41B
- ["b1bz83l7", ["Sun only", "10:15–12:07", "Few runs"]], // 42
- ["bl0v9ew", ["Back shift only (Mon–Sat)"]], // 44A
- ["b18dk4ni", ["Mon–Fri only", "Few runs"]], // 44B
- ["baefvip", ["Mon–Fri only", "Few runs"]], // 47A
- ["b98x550", ["Back shift only (Mon–Sat)"]], // 47A
- ["bkimvzy", ["Mon–Fri only", "Few runs"]], // 47B
- ["b1r5b4ki", ["Tue & Thu only", "Few runs"]], // 51
- ["biku3mp", ["Mon–Sat only", "Back shift only", "Few runs"]], // 56A
- ["b1n458bo", ["Sun only"]], // 56B
- ["b1i256jb", ["Mon–Fri only", "Few runs"]], // 57U
- ["b1943rlo", ["Mon–Sat only", "Few runs (Sat)"]], // 58A
- ["b1uzhbxb", ["Mon–Sat only", "Back shift only"]], // 59
- ["b1e22fvz", ["Tue & Thu only", "10:55–14:35", "Few runs"]], // 60
- ["b10m58uh", ["Mon–Sat only", "Morning only", "Few runs"]], // 70
- ["bz5uj5j", ["Back shift only", "Few runs (Mon–Sat)"]], // 74B
- ["b4s45nt", ["Back shift only (Mon–Sat)"]], // 75A
- ["bxnwgrg", ["Back shift only (Mon–Sat)"]], // 81
- ["bj8dsmj", ["Back shift only (Mon–Sat)"]], // 81A
- ["b1d99a1d", ["Back shift only (Mon–Sat)"]], // 82
- ["b4cm4fo", ["Back shift only (Mon–Sat)"]], // 82A
- ["b1jb4w06", ["Back shift only (Mon–Sat)"]], // 83
- ["bkahtja", ["Sun only"]], // 83
- ["b1r0ckof", ["Mon–Thu only", "After midnight", "Few runs"]], // 99S
- ["b1guhw7u", ["Mon–Fri only", "Few runs"]], // 395
- ["b1goxw7t", ["Mon–Fri only", "Few runs"]], // 815
- ["b1pccxt4", ["Mon–Fri only", "Few runs"]], // 857
+// Scheduled departures by operating day from the route-specific Bus Times
+// timetables for 7–13 December 2026. A matching after-midnight departure already
+// counted on the previous evening is counted once. Counts include both directions.
+const operatingPatterns=new Map([
+ ["b1qmo05o", [["Back shift only", "Few runs (Sun)"], [["Mon–Sat", "5 departures, 18:20–22:20"], ["Sun", "4 departures at 18:20, 19:20, 20:20, 21:20"]]]], // 1A
+ ["be2ktaf", [["Back shift only", "Few runs (Sun)"], [["Mon–Sat", "5 departures, 18:50–22:50"], ["Sun", "4 departures at 18:50, 19:50, 20:50, 21:50"]]]], // 2A
+ ["b15te0z7", [["No Sun service", "Few runs"], [["Mon–Fri", "4 departures at 08:55, 10:55, 12:55, 14:41"], ["Sat", "4 departures at 08:55, 10:55, 12:55, 14:55"], ["Sun", "No service"]]]], // 3
+ ["bhhu8f2", [["No Sun service", "Few runs"], [["Mon–Sat", "3 departures at 09:55, 11:55, 13:55"], ["Sun", "No service"]]]], // 3A
+ ["b1mi4w4t", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "9 departures, 18:45–22:14"], ["Sun", "28 departures, 08:45–22:14"]]]], // 4B
+ ["b1062tdq", [["Back shift only (Mon–Sat)", "Few runs (Mon–Sat)"], [["Mon–Sat", "4 departures at 22:15, 23:13, 23:15, 00:13 next day"], ["Sun", "7 departures, 08:01–00:13 next day"]]]], // 4C
+ ["b1jddyoe", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "6 departures, 19:06–23:55"], ["Sun", "17 departures, 08:50–23:55"]]]], // 6A
+ ["b11eh1ic", [["Back shift only (Sat)"], [["Mon–Fri", "10 departures, 05:15–23:15"], ["Sat", "9 departures, 18:15–23:15"], ["Sun", "29 departures, 07:15–22:15"]]]], // 7A
+ ["bzz92sd", [["No Sun service", "Back shift only (Mon–Fri)"], [["Mon–Thu", "5 departures, 18:00–20:00"], ["Fri", "8 departures, 18:00–23:00"], ["Sat", "13 departures, 06:39–23:00"], ["Sun", "No service"]]]], // 7B
+ ["b16rsq5b", [["Sun only"], [["Mon–Sat", "No service"], ["Sun", "17 departures, 10:00–18:00"]]]], // 7C
+ ["b1hst4l0", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "12 departures, 18:45–00:15 next day"], ["Sun", "33 departures, 07:40–23:48"]]]], // 7D
+ ["bfdz2gm", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "3 departures at 08:15, 15:20, 15:48"], ["Sat–Sun", "No service"]]]], // 8S
+ ["bswjygt", [["Sun only", "Few runs"], [["Mon–Sat", "No service"], ["Sun", "4 departures at 11:45, 13:45, 15:45, 17:45"]]]], // 11A
+ ["bhayp37", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 07:49, 15:48"], ["Sat–Sun", "No service"]]]], // 11S
+ ["b1vc2jlk", [["No Sun service", "Morning only", "Few runs"], [["Mon–Sat", "1 departure at 09:15"], ["Sun", "No service"]]]], // 13A
+ ["bmvt0ll", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "6 departures, 18:40–23:40"], ["Sun", "17 departures, 07:54–23:40"]]]], // 14A
+ ["b1yw6i2e", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "7 departures, 18:35–22:45"], ["Sun", "15 departures, 06:37–20:22"]]]], // 16B
+ ["b1pxihjp", [["Few runs (Sun)"], [["Mon–Sat", "23 departures, 06:47–22:50"], ["Sun", "4 departures at 12:21, 15:05, 15:56, 17:15"]]]], // 17
+ ["b1l82abg", [["Sun only"], [["Mon–Sat", "No service"], ["Sun", "6 departures, 11:00–16:22"]]]], // 20C
+ ["b1ccrokz", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 07:20, 15:28"], ["Sat–Sun", "No service"]]]], // 21B
+ ["b1umyamf", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 08:05, 16:00"], ["Sat–Sun", "No service"]]]], // 21D
+ ["b1bf78gi", [["No Sun service", "Few runs (Sat)"], [["Mon–Fri", "5 departures, 08:45–17:45"], ["Sat", "2 departures at 07:34, 17:45"], ["Sun", "No service"]]]], // 22
+ ["babkb8p", [["Mon–Fri only", "Morning only", "Few runs"], [["Mon–Fri", "1 departure at 07:33"], ["Sat–Sun", "No service"]]]], // 22D
+ ["b1apx714", [["Few runs (Sun)"], [["Mon–Fri", "7 departures, 05:45–23:02"], ["Sat", "9 departures, 06:00–20:45"], ["Sun", "2 departures at 09:40, 19:10"]]]], // 23
+ ["b1xg98ev", [["Sat only", "Back shift only", "Few runs"], [["Mon–Fri, Sun", "No service"], ["Sat", "1 departure at 22:45"]]]], // 23A
+ ["b1c3soii", [["Sat night timetable", "After midnight only", "Few runs"], [["Mon–Fri, Sun", "No service"], ["Sat", "1 departure at 00:14 next day"]]]], // 23X
+ ["b1kxphal", [["Back shift only", "Few runs"], [["Mon–Sat", "2 departures at 21:00, 22:00"], ["Sun", "3 departures at 20:00, 21:00, 22:00"]]]], // X24A
+ ["b1xwipk3", [["Sat only", "Few runs"], [["Mon–Fri, Sun", "No service"], ["Sat", "3 departures at 06:25, 18:25, 19:15"]]]], // 27
+ ["buc1uca", [["Mon–Thu only", "Few runs"], [["Mon–Thu", "1 departure at 15:55"], ["Fri–Sun", "No service"]]]], // 27B
+ ["b12bc03l", [["No Sun service", "Back shift only (Sat)", "Few runs"], [["Mon–Fri", "2 departures at 06:00, 19:15"], ["Sat", "1 departure at 19:28"], ["Sun", "No service"]]]], // 27X
+ ["b1snaorg", [["Morning only (Sun)", "Few runs (Sun)"], [["Mon–Sat", "7 departures, 07:07–21:45"], ["Sun", "1 departure at 07:15"]]]], // 30A
+ ["bfwul7u", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "5 departures, 18:45–22:45"], ["Sun", "14 departures, 09:00–21:10"]]]], // 30B
+ ["b16bvjzr", [["Mon–Fri only", "Short operating window"], [["Mon–Fri", "6 departures, 14:15–16:18"], ["Sat–Sun", "No service"]]]], // 30C
+ ["bvuvboj", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "12 departures, 18:15–23:40"], ["Sun", "34 departures, 07:15–23:40"]]]], // 32A
+ ["b1y91inf", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 07:51, 16:30"], ["Sat–Sun", "No service"]]]], // 33
+ ["b1b3zknr", [["Back shift only"], [["Mon–Sat", "7 departures, 18:35–23:20"], ["Sun", "5 departures, 18:35–23:20"]]]], // 33A
+ ["bojmql6", [["Few runs (Sun)"], [["Mon–Fri", "25 departures, 06:09–21:05"], ["Sat", "15 departures, 06:09–21:05"], ["Sun", "2 departures at 08:23, 20:39"]]]], // 34
+ ["b8703um", [["Mon–Fri only", "Morning only", "Few runs"], [["Mon–Fri", "2 departures at 07:45, 08:15"], ["Sat–Sun", "No service"]]]], // 34B
+ ["bg06wha", [["Sun only"], [["Mon–Sat", "No service"], ["Sun", "12 departures, 08:50–19:40"]]]], // 34C
+ ["b1twxkqx", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "13 departures, 17:50–23:50"], ["Sun", "31 departures, 08:50–23:50"]]]], // 35A
+ ["bctjzah", [["No Sat service", "Morning only (Mon–Fri)", "Few runs (Mon–Fri)"], [["Mon–Fri", "1 departure at 07:02"], ["Sat", "No service"], ["Sun", "10 departures, 09:29–18:15"]]]], // 36
+ ["b8l6ynp", [["Few runs (Sun)"], [["Mon–Fri", "55 departures, 05:40–00:37 next day"], ["Sat", "55 departures, 06:10–00:37 next day"], ["Sun", "4 departures at 07:25, 23:05, 00:10 next day, 00:37 next day"]]]], // 39
+ ["bq5t7ky", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "8 departures, 19:04–23:04"], ["Sun", "31 departures, 08:04–23:04"]]]], // 39B
+ ["b1qycmmj", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "9 departures, 19:32–23:32"], ["Sun", "30 departures, 09:07–23:37"]]]], // 41
+ ["bw0q9ij", [["Back shift only", "Few runs"], [["Mon–Sat", "1 departure at 22:45"], ["Sun", "1 departure at 22:17"]]]], // 41A
+ ["b1aoj8yx", [["Back shift only (Mon–Sat)", "Morning only (Sun)", "Few runs"], [["Mon–Sat", "1 departure at 18:55"], ["Sun", "1 departure at 08:24"]]]], // 41B
+ ["b1bz83l7", [["Sun only", "Few runs"], [["Mon–Sat", "No service"], ["Sun", "2 departures at 10:15, 12:07"]]]], // 42
+ ["bl0v9ew", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "13 departures, 18:38–00:38 next day"], ["Sun", "32 departures, 08:55–00:38 next day"]]]], // 44A
+ ["b18dk4ni", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 07:57, 16:35"], ["Sat–Sun", "No service"]]]], // 44B
+ ["baefvip", [["Mon–Fri only", "Few runs"], [["Mon–Thu", "2 departures at 07:53, 16:00"], ["Fri", "2 departures at 07:53, 13:40"], ["Sat–Sun", "No service"]]]], // 47A
+ ["b98x550", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "10 departures, 19:58–00:15 next day"], ["Sun", "37 departures, 00:17–00:15 next day"]]]], // 47A
+ ["bkimvzy", [["Mon–Fri only", "Few runs"], [["Mon–Thu", "2 departures at 08:18, 16:00"], ["Fri", "2 departures at 08:18, 13:25"], ["Sat–Sun", "No service"]]]], // 47B
+ ["b1r5b4ki", [["Tue, Thu only", "Few runs"], [["Mon, Wed, Fri–Sun", "No service"], ["Tue, Thu", "3 departures at 09:22, 12:21, 14:15"]]]], // 51
+ ["biku3mp", [["No Sun service", "Back shift only", "Few runs"], [["Mon–Sat", "4 departures at 19:40, 21:35, 22:06, 22:35"], ["Sun", "No service"]]]], // 56A
+ ["b1n458bo", [["Sun only"], [["Mon–Sat", "No service"], ["Sun", "10 departures, 08:56–18:05"]]]], // 56B
+ ["b1i256jb", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 07:41, 16:35"], ["Sat–Sun", "No service"]]]], // 57U
+ ["b1943rlo", [["No Sun service", "Few runs"], [["Mon–Fri", "4 departures at 07:45, 11:45, 15:37, 17:40"], ["Sat", "4 departures at 07:45, 11:55, 15:55, 17:45"], ["Sun", "No service"]]]], // 58A
+ ["b1uzhbxb", [["No Sun service", "Back shift only"], [["Mon–Sat", "7 departures, 20:00–23:55"], ["Sun", "No service"]]]], // 59
+ ["b1e22fvz", [["Tue, Thu only", "Few runs"], [["Mon, Wed, Fri–Sun", "No service"], ["Tue, Thu", "4 departures at 10:55, 11:35, 13:55, 14:35"]]]], // 60
+ ["b10m58uh", [["No Sun service", "Morning only", "Few runs"], [["Mon–Fri", "3 departures at 04:58, 05:58, 06:40"], ["Sat", "2 departures at 04:58, 05:58"], ["Sun", "No service"]]]], // 70
+ ["bz5uj5j", [["Back shift only", "Few runs (Mon–Sat)"], [["Mon–Sat", "4 departures at 19:05, 19:41, 20:18, 20:54"], ["Sun", "6 departures, 18:27–21:14"]]]], // 74B
+ ["b4s45nt", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "6 departures, 18:18–23:28"], ["Sun", "7 departures, 12:50–18:50"]]]], // 75A
+ ["bxnwgrg", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "6 departures, 18:45–23:45"], ["Sun", "16 departures, 08:45–23:45"]]]], // 81
+ ["bj8dsmj", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "5 departures, 19:15–23:15"], ["Sun", "16 departures, 08:15–23:15"]]]], // 81A
+ ["b1d99a1d", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "6 departures, 18:30–23:30"], ["Sun", "16 departures, 08:39–23:30"]]]], // 82
+ ["b4cm4fo", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "5 departures, 19:00–23:00"], ["Sun", "15 departures, 09:00–23:00"]]]], // 82A
+ ["b1jb4w06", [["Back shift only (Mon–Sat)"], [["Mon–Sat", "10 departures, 18:51–23:00"], ["Sun", "31 departures, 08:35–23:00"]]]], // 83
+ ["bkahtja", [["Sun only"], [["Mon–Sat", "No service"], ["Sun", "6 departures, 11:03–18:10"]]]], // 83
+ ["b1r0ckof", [["No Fri service", "After midnight only", "Few runs"], [["Mon–Tue, Thu", "2 departures at 00:30 next day, 01:15 next day"], ["Wed", "4 departures at 00:30 next day, 01:15 next day, 02:00 next day, 02:45 next day"], ["Fri", "No service"], ["Sat–Sun", "2 departures at 00:30, 01:15"]]]], // 99S
+ ["b1guhw7u", [["Mon–Fri only", "Few runs"], [["Mon–Thu", "4 departures at 07:50, 08:04, 15:40, 15:40"], ["Fri", "4 departures at 07:50, 08:04, 13:20, 13:20"], ["Sat–Sun", "No service"]]]], // 395
+ ["b1goxw7t", [["Mon–Fri only", "Few runs"], [["Mon–Fri", "2 departures at 08:25, 15:50"], ["Sat–Sun", "No service"]]]], // 815
+ ["b1pccxt4", [["Mon–Fri only", "Few runs"], [["Mon–Thu", "2 departures at 08:00, 15:40"], ["Fri", "2 departures at 08:00, 12:50"], ["Sat–Sun", "No service"]]]], // 857
 ]);
-window.InspectorCoverageOperatingMarkers=service=>operatingMarkers.get(service.id)||[];
+window.InspectorCoverageOperatingPattern=service=>{
+ const pattern=operatingPatterns.get(service.id);
+ return pattern?{markers:pattern[0],departures:pattern[1]}:null;
+};
 function sortCoverage(a,b){
  const byCode=String(a.code).localeCompare(String(b.code),undefined,{numeric:true})||String(a.route||'').localeCompare(String(b.route||''));
  if(sortOrder==='service')return byCode;

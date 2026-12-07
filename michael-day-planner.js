@@ -167,6 +167,8 @@ function style(){
   #michaelDayPlanner .dpTag,#michaelDayPlanner .dpCount{font-size:12px;color:#ffd38c}
   #michaelDayPlanner .dpPlanItem .dpTag{display:block;margin-bottom:4px}
   #michaelDayPlanner .dpServiceMarkers{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+  #michaelDayPlanner .dpServiceSchedule{list-style:none;padding:0;margin:5px 0;font-size:12px;color:#c3d4df}
+  #michaelDayPlanner .dpServiceSchedule li+li{margin-top:3px}
   #michaelDayPlanner .dpServiceMarker{background:#254b64;color:#e6f5ff;border:1px solid #6c9bb6;border-radius:5px;padding:2px 5px;font-size:12px;font-weight:bold}
   #michaelDayPlanner .dpCount{margin-left:4px}
   #michaelDayPlanner .dpPhoneViews,#michaelDayPlanner #dpMinimisePlan{display:none}
@@ -238,6 +240,7 @@ function build(){
       <summary>Services needing attention</summary>
       <label>Search services<input id="dpSearch" type="search" placeholder="Service or place"></label>
       <label class="dpWeekFilter"><input id="dpWeekFilter" type="checkbox">Not checked in the last 7 days</label>
+      <p class="dpMuted">Markers use the timetable for 7–13 December 2026. Counts cover both directions. Times are at each journey’s starting stop. Departures marked “next day” belong to the previous evening’s timetable.</p>
       <div id="dpServices" class="dpList"></div>
      </details>
     </div>
@@ -410,13 +413,15 @@ function render(){
  const active=new Set(activeItems().map(p=>p.serviceId));
  $('dpServices').innerHTML=filtered.map(s=>{
   const added=active.has(s.id),url=timesLink(s);
-  const markers=window.InspectorCoverageOperatingMarkers?.(s)||[];
+  const operating=window.InspectorCoverageOperatingPattern?.(s);
+  const markers=operating?.markers||[];
   const lastCheck=s.last?'Last checked '+s.last+' · '+(Number.isFinite(s.days)?s.days+' day'+(s.days===1?'':'s')+' since last check':'Date unavailable'):'Never checked · no recorded date';
   return `<div class="dpItem">
    <div class="dpText">
     <strong>${esc(s.code)}</strong> <span class="dpTag">${esc(s.flag)}</span>
     ${markers.length?`<div class="dpServiceMarkers">${markers.map(label=>`<span class="dpServiceMarker">${esc(label)}</span>`).join('')}</div>`:''}
     <div class="dpMuted">${esc(s.route)}</div>
+    ${operating?`<ul class="dpServiceSchedule" aria-label="Scheduled departures">${operating.departures.map(([days,summary])=>`<li><strong>${esc(days)}</strong> · ${esc(summary)}</li>`).join('')}</ul>`:''}
     <div class="dpMuted">${esc(lastCheck)}</div>
    </div>
    <div class="dpBtns">
