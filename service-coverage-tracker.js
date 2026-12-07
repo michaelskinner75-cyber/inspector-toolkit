@@ -93,6 +93,85 @@ function timetableUrl(s){
 // Expose only the exact, route-specific links already used by Service Coverage.
 window.InspectorCoverageTimetableUrl=timetableUrl;
 window.InspectorCoverageFirstDeparture=timetableFirst;
+// Scheduled departure patterns in Stagecoach East Scotland TransXChange data,
+// week of 7–13 December 2026. IDs distinguish routes sharing a service number.
+// Few runs means four or fewer scheduled departures across the route on a running day.
+// Back shift includes departures after midnight and before 03:00.
+const operatingMarkers=new Map([
+ ["b1qmo05o", ["Back shift only", "Few runs (Sun)"]], // 1A
+ ["be2ktaf", ["Back shift only", "Few runs (Sun)"]], // 2A
+ ["b15te0z7", ["Mon–Sat only", "Few runs"]], // 3
+ ["bhhu8f2", ["Mon–Sat only", "09:55–13:55", "Few runs"]], // 3A
+ ["b1mi4w4t", ["Back shift only (Mon–Sat)"]], // 4B
+ ["b1062tdq", ["Back shift only (Mon–Sat)", "Few runs (Mon–Sat)"]], // 4C
+ ["b1jddyoe", ["Back shift only (Mon–Sat)"]], // 6A
+ ["b11eh1ic", ["Back shift only (Sat)"]], // 7A
+ ["bzz92sd", ["Mon–Sat only", "Back shift only (Mon–Fri)"]], // 7B
+ ["b16rsq5b", ["Sun only"]], // 7C
+ ["b1hst4l0", ["Back shift only (Mon–Sat)"]], // 7D
+ ["bmvt0ll", ["Back shift only (Mon–Sat)"]], // 14A
+ ["bfdz2gm", ["Mon–Fri only", "Few runs"]], // 8S
+ ["bswjygt", ["Sun only", "Few runs"]], // 11A
+ ["bhayp37", ["Mon–Fri only", "Few runs"]], // 11S
+ ["b1vc2jlk", ["Mon–Sat only", "Morning only", "Few runs"]], // 13A
+ ["b1yw6i2e", ["Back shift only (Mon–Sat)"]], // 16B
+ ["b1pxihjp", ["Few runs (Sun)"]], // 17
+ ["b1l82abg", ["Sun only"]], // 20C
+ ["b1ccrokz", ["Mon–Fri only", "Few runs"]], // 21B
+ ["b1umyamf", ["Mon–Fri only", "Few runs"]], // 21D
+ ["b1bf78gi", ["Mon–Sat only", "Few runs (Sat)"]], // 22
+ ["babkb8p", ["Mon–Fri only", "Morning only", "Few runs"]], // 22D
+ ["b1apx714", ["Few runs (Sun)"]], // 23
+ ["b1xg98ev", ["Sat only", "Back shift only", "Few runs"]], // 23A
+ ["b1c3soii", ["Sat only", "After midnight", "Few runs"]], // 23X
+ ["b1kxphal", ["Back shift only", "Few runs"]], // X24A
+ ["b1xwipk3", ["Sat only", "Few runs"]], // 27
+ ["buc1uca", ["Mon–Thu only", "15:55", "Few runs"]], // 27B
+ ["b12bc03l", ["Mon–Sat only", "Few runs", "Back shift only (Sat)"]], // 27X
+ ["b1snaorg", ["Morning only (Sun)", "Few runs (Sun)"]], // 30A
+ ["bfwul7u", ["Back shift only (Mon–Sat)"]], // 30B
+ ["b16bvjzr", ["Mon–Fri only", "14:15–16:18"]], // 30C
+ ["bvuvboj", ["Back shift only (Mon–Sat)"]], // 32A
+ ["b1y91inf", ["Mon–Fri only", "Few runs"]], // 33
+ ["b1b3zknr", ["Back shift only"]], // 33A
+ ["bojmql6", ["Few runs (Sun)"]], // 34
+ ["b8703um", ["Mon–Fri only", "Morning only", "Few runs"]], // 34B
+ ["bg06wha", ["Sun only"]], // 34C
+ ["b1twxkqx", ["Back shift only (Mon–Sat)"]], // 35A
+ ["bctjzah", ["No Saturday service", "Morning only (Mon–Fri)", "Few runs (Mon–Fri)"]], // 36
+ ["b8l6ynp", ["Few runs (Sun)"]], // 39
+ ["bq5t7ky", ["Back shift only (Mon–Sat)"]], // 39B
+ ["b1qycmmj", ["Back shift only (Mon–Sat)"]], // 41
+ ["bw0q9ij", ["Back shift only", "Few runs"]], // 41A
+ ["b1aoj8yx", ["Back shift only (Mon–Sat)", "Few runs", "Morning only (Sun)"]], // 41B
+ ["b1bz83l7", ["Sun only", "10:15–12:07", "Few runs"]], // 42
+ ["bl0v9ew", ["Back shift only (Mon–Sat)"]], // 44A
+ ["b18dk4ni", ["Mon–Fri only", "Few runs"]], // 44B
+ ["baefvip", ["Mon–Fri only", "Few runs"]], // 47A
+ ["b98x550", ["Back shift only (Mon–Sat)"]], // 47A
+ ["bkimvzy", ["Mon–Fri only", "Few runs"]], // 47B
+ ["b1r5b4ki", ["Tue & Thu only", "Few runs"]], // 51
+ ["biku3mp", ["Mon–Sat only", "Back shift only", "Few runs"]], // 56A
+ ["b1n458bo", ["Sun only"]], // 56B
+ ["b1i256jb", ["Mon–Fri only", "Few runs"]], // 57U
+ ["b1943rlo", ["Mon–Sat only", "Few runs (Sat)"]], // 58A
+ ["b1uzhbxb", ["Mon–Sat only", "Back shift only"]], // 59
+ ["b1e22fvz", ["Tue & Thu only", "10:55–14:35", "Few runs"]], // 60
+ ["b10m58uh", ["Mon–Sat only", "Morning only", "Few runs"]], // 70
+ ["bz5uj5j", ["Back shift only", "Few runs (Mon–Sat)"]], // 74B
+ ["b4s45nt", ["Back shift only (Mon–Sat)"]], // 75A
+ ["bxnwgrg", ["Back shift only (Mon–Sat)"]], // 81
+ ["bj8dsmj", ["Back shift only (Mon–Sat)"]], // 81A
+ ["b1d99a1d", ["Back shift only (Mon–Sat)"]], // 82
+ ["b4cm4fo", ["Back shift only (Mon–Sat)"]], // 82A
+ ["b1jb4w06", ["Back shift only (Mon–Sat)"]], // 83
+ ["bkahtja", ["Sun only"]], // 83
+ ["b1r0ckof", ["Mon–Thu only", "After midnight", "Few runs"]], // 99S
+ ["b1guhw7u", ["Mon–Fri only", "Few runs"]], // 395
+ ["b1goxw7t", ["Mon–Fri only", "Few runs"]], // 815
+ ["b1pccxt4", ["Mon–Fri only", "Few runs"]], // 857
+]);
+window.InspectorCoverageOperatingMarkers=service=>operatingMarkers.get(service.id)||[];
 function sortCoverage(a,b){
  const byCode=String(a.code).localeCompare(String(b.code),undefined,{numeric:true})||String(a.route||'').localeCompare(String(b.route||''));
  if(sortOrder==='service')return byCode;

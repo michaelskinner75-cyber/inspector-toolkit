@@ -166,6 +166,8 @@ function style(){
   #michaelDayPlanner .dpNotes summary{cursor:pointer}
   #michaelDayPlanner .dpTag,#michaelDayPlanner .dpCount{font-size:12px;color:#ffd38c}
   #michaelDayPlanner .dpPlanItem .dpTag{display:block;margin-bottom:4px}
+  #michaelDayPlanner .dpServiceMarkers{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+  #michaelDayPlanner .dpServiceMarker{background:#254b64;color:#e6f5ff;border:1px solid #6c9bb6;border-radius:5px;padding:2px 5px;font-size:12px;font-weight:bold}
   #michaelDayPlanner .dpCount{margin-left:4px}
   #michaelDayPlanner .dpPhoneViews,#michaelDayPlanner #dpMinimisePlan{display:none}
   body:is(.display-phone,.display-plus) #michaelDayPlanner .dpColumns{grid-template-columns:minmax(0,1fr);gap:0}
@@ -406,7 +408,23 @@ function render(){
  $('dpStatus').textContent=status;
  const all=services(),filtered=all.filter(s=>(!weekFilter||!Number.isFinite(s.days)||s.days>=7)&&(!query||(s.code+' '+s.route).toLowerCase().includes(query)));
  const active=new Set(activeItems().map(p=>p.serviceId));
- $('dpServices').innerHTML=filtered.map(s=>'<div class="dpItem"><div class="dpText"><strong>'+esc(s.code)+'</strong> <span class="dpTag">'+esc(s.flag)+'</span><div class="dpMuted">'+esc(s.route)+'</div><div class="dpMuted">'+(s.last?'Last checked '+esc(s.last)+' · '+(Number.isFinite(s.days)?s.days+' day'+(s.days===1?'':'s')+' since last check':'Date unavailable'):'Never checked · no recorded date')+'</div></div><div class="dpBtns"><button type="button" class="dpBtn primary" data-dp-add="'+esc(s.id)+'"'+(active.has(s.id)?' disabled':'')+'>'+(active.has(s.id)?'Added':'Add to planner')+'</button>'+(timesLink(s)?'<a class="dpBtn" target="_blank" rel="noopener noreferrer" href="'+esc(timesLink(s))+'">Timetable ↗</a>':'<span class="dpMuted">Timetable unavailable</span>')+'</div></div>').join('')||'<p class="dpMuted">No matching services.</p>';
+ $('dpServices').innerHTML=filtered.map(s=>{
+  const added=active.has(s.id),url=timesLink(s);
+  const markers=window.InspectorCoverageOperatingMarkers?.(s)||[];
+  const lastCheck=s.last?'Last checked '+s.last+' · '+(Number.isFinite(s.days)?s.days+' day'+(s.days===1?'':'s')+' since last check':'Date unavailable'):'Never checked · no recorded date';
+  return `<div class="dpItem">
+   <div class="dpText">
+    <strong>${esc(s.code)}</strong> <span class="dpTag">${esc(s.flag)}</span>
+    ${markers.length?`<div class="dpServiceMarkers">${markers.map(label=>`<span class="dpServiceMarker">${esc(label)}</span>`).join('')}</div>`:''}
+    <div class="dpMuted">${esc(s.route)}</div>
+    <div class="dpMuted">${esc(lastCheck)}</div>
+   </div>
+   <div class="dpBtns">
+    <button type="button" class="dpBtn primary" data-dp-add="${esc(s.id)}"${added?' disabled':''}>${added?'Added':'Add to planner'}</button>
+    ${url?`<a class="dpBtn" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Timetable ↗</a>`:'<span class="dpMuted">Timetable unavailable</span>'}
+   </div>
+  </div>`;
+ }).join('')||'<p class="dpMuted">No matching services.</p>';
  const items=activeItems();
  const list=$('dpPlanned');
  const expanded=new Set([...list.querySelectorAll('details[open]')].map(el=>el.dataset.dpDetails));
