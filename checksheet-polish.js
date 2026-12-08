@@ -34,6 +34,7 @@ function addStyles(){
     #checksheet .fieldBlock .field,#checksheet .fieldBlock select,#checksheet .fieldBlock input{width:100%;box-sizing:border-box}
     #checksheet #csDriver{height:56px!important;min-height:56px!important;max-height:56px!important;padding-top:0!important;padding-bottom:0!important}
     #checksheet .locationWrap{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch}
+    #checksheet .locationWrap > .boardingPointLabel{grid-column:1/-1;font-size:13px;font-weight:800;color:#d8e5ef;padding-left:2px}
     #checksheet .geoBtn{border:1px solid #4d83c4;background:#17324b;color:#fff;border-radius:10px;padding:0 12px;font-weight:800;font-size:13px;min-height:56px}
     #checksheet .geoStatus{font-size:12px;color:#b8c5ce;margin-top:5px;grid-column:1/-1}
     #checksheet .historyToggle{width:100%;margin:14px 0 8px;background:#17324b;border:1px solid #416783;color:#fff;border-radius:10px;padding:12px;font-weight:800;font-size:15px}
@@ -128,7 +129,8 @@ function buildLayout(){
     const wrap=document.createElement('div');wrap.className='locationWrap full';
     const btn=document.createElement('button');btn.type='button';btn.className='geoBtn';btn.id='useCurrentLocationBtn';btn.textContent='USE CURRENT LOCATION';
     const status=document.createElement('div');status.className='geoStatus';status.id='geoLocationStatus';status.textContent='';
-    wrap.append(boarding,btn,status);journey.grid.appendChild(wrap);
+    const label=document.createElement('label');label.className='boardingPointLabel';label.htmlFor='csBoarding';label.textContent='Boarding Point';
+    wrap.append(label,boarding,btn,status);journey.grid.appendChild(wrap);
   }
 
   moveElement(nsaLabel,vehicle.grid);
