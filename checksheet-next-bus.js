@@ -55,36 +55,49 @@ function matchJourney(detail,vehicle,code,now,date){
  let progress=-1,progressAt=NaN;
  const codeOf=t=>String(t?.stop?.atco_code||'').toUpperCase();
  const refCode=v=>String(typeof v==='string'?v:v?.atco_code||v?.stop?.atco_code||v?.stop_ref||'').toUpperCase();
- const nextCode=refCode(position.stops?.[1]);
+ const routeProgress=position.progress||{};
+ const nextCode=refCode(routeProgress.next_stop||position.stops?.[1]);
+ const prevCode=refCode(routeProgress.prev_stop||position.stops?.[0]);
+ const pairs=[];
+ for(let i=0;i<trip.times.length-1;i++){
+  if(codeOf(trip.times[i])===prevCode&&codeOf(trip.times[i+1])===nextCode)pairs.push(i);
+ }
+ const exactPair=pairs.find(i=>routeProgress.id!=null&&String(trip.times[i].id)===String(routeProgress.id));
+ const pairIndex=exactPair??(pairs.length===1?pairs[0]:-1);
+ // BusTimes map reports its vehicle delay in seconds, not minutes.
+ const rawDelay=position.delay;
+ const vehicleDelay=typeof rawDelay==='number'&&Number.isFinite(rawDelay)?rawDelay:null;
  for(let i=0;i<trip.times.length;i++){
   const t=trip.times[i],observations=[observed(t.actual_arrival_time),observed(t.actual_departure_time)].filter(Number.isFinite);
   if(observations.length){progress=i;progressAt=Math.max(...observations);}
  }
  for(let i=0;i<trip.times.length;i++){
   const t=trip.times[i];
-  if(codeOf(t)!==code||t.pick_up===false||['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase())||Number.isFinite(observed(t.actual_departure_time))||i<progress)continue;
+  if(codeOf(t)!==code||t.pick_up===false||['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase())||Number.isFinite(observed(t.actual_departure_time))||i<progress||(pairIndex>=0&&i<=pairIndex))continue;
   const scheduled=departureTime(t.aimed_departure_time||t.aimed_arrival_time,date);
   if(!Number.isFinite(scheduled))continue;
-  const expected=departureTime(t.expected_departure_time||t.expected_arrival_time,date);
-  const hasPrediction=Number.isFinite(expected)&&expected>=now-30000&&expected<=now+90*minutes;
+  const predicted=departureTime(t.expected_departure_time||t.expected_arrival_time,date);
+  const hasPrediction=Number.isFinite(predicted)&&predicted>=now-30000&&predicted<=now+90*minutes;
   const overdue=scheduled<now-30000;
-  // Fresh route-progress evidence, not merely a historical upstream observation.
   const upstream=progress>=0&&progress<i&&Number.isFinite(progressAt)&&progressAt>=now-5*minutes;
   const upstreamCoords=trip.times[progress]?.stop?.location;
   const xy=position.coordinates;
   const nearUpstream=upstream&&Array.isArray(xy)&&Array.isArray(upstreamCoords)&&metres(upstreamCoords[1],upstreamCoords[0],xy[1],xy[0])<=1000;
-  // A unique reported next stop is direct evidence; repeated stops are ambiguous.
   const nextIsTarget=nextCode===code&&trip.times.filter(x=>codeOf(x)===code).length===1;
-  const approaching=nextIsTarget||nearUpstream;
-  // Never invent a delay simply because the scheduled time has passed.
-  // Keep overdue journeys only with fresh approach evidence, and require a
-  // stop-specific prediction for delays beyond 30 minutes.
-  if(overdue&&(!approaching||(!hasPrediction&&now-scheduled>30*minutes)))continue;
-  const when=hasPrediction?expected:scheduled;
+  const approaching=(pairIndex>=0&&i>pairIndex)||nextIsTarget||nearUpstream;
+  // Never convert elapsed timetable time into a delay. Only extrapolate the
+  // map's actual delay when the reported vehicle is still upstream.
+  const projected=approaching&&vehicleDelay!==null?scheduled+vehicleDelay*1000:NaN;
+  const hasProjection=Number.isFinite(projected)&&projected>=now-30000&&projected<=now+90*minutes;
+  if(!approaching&&!hasPrediction)continue;
+  if(overdue&&!approaching)continue;
+  if(overdue&&!hasPrediction&&!hasProjection&&now-scheduled>30*minutes)continue;
+  const expected=hasPrediction?predicted:hasProjection?projected:NaN;
+  const when=Number.isFinite(expected)?expected:Math.max(scheduled,now);
   if(when>now+90*minutes)continue;
-  const delay=hasPrediction?Math.round((expected-scheduled)/minutes):null;
-  const lateLabel=delay!==null&&delay>0?delay+' min late (estimated)':overdue?'Overdue · approaching':'';
-  out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,journeyId});
+  const delay=Number.isFinite(expected)?Math.round((expected-scheduled)/minutes):null;
+  const lateLabel=delay===null?(overdue?'Overdue · approaching':'Live time unavailable'):delay>0?delay+' min late':delay<0?Math.abs(delay)+' min early':'On time';
+  out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,delay,journeyId,date});
  }
  return out;
 }
@@ -105,14 +118,46 @@ async function lookup(code){
   const group=await Promise.allSettled(unique.slice(i,i+4).map(async v=>matchJourney(await json('/api/vehiclejourneys/'+encodeURIComponent(v.journey_id)+'/details/'),v,code,now,date)));
   for(const r of group)if(r.status==='fulfilled')rows.push(...r.value);
  }
- rows.sort((a,b)=>(a.scheduled||a.expected).localeCompare(b.scheduled||b.expected)||a.when-b.when);
+ rows.sort((a,b)=>a.when-b.when);
  if(!rows.length)throw Error('No approaching tracked buses with a confirmed stop call');
  return {name,rows,coords:[lon,lat],source:'BusTimes live tracked journeys'};
 }
 function field(id,value){
  const el=$(id);if(!el)return;el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
 }
+let selectedJourney=null,autoComment='',autoCategory=false;
+function notify(el){el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
+function clearAutoReliability(){
+ const type=$('csServiceReliability'),notes=$('csServiceReliabilityNotes');
+ if(!type||!notes)return;
+ const wasAuto=autoComment&&notes.value.split('\n').includes(autoComment);
+ if(wasAuto){notes.value=notes.value.split('\n').filter(x=>x!==autoComment).join('\n');notify(notes);}
+ if(autoCategory&&type.value==='Late Running'&&wasAuto&&!notes.value.trim()){type.value='';notify(type);}
+ autoComment='';autoCategory=false;
+}
+function formIdentity(){return ['csDate','csService','csFleet','csBoarding','csDestination'].map(id=>clean($(id)?.value));}
+function minutesOf(value){const m=/^(\d{2}):(\d{2})$/.exec(String(value||''));return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:NaN;}
+function updateReliability(){
+ if(!selectedJourney)return;
+ const current=formIdentity();
+ if(current.some((v,i)=>v!==selectedJourney.identity[i])){selectedJourney=null;clearAutoReliability();return;}
+ const type=$('csServiceReliability'),notes=$('csServiceReliabilityNotes');
+ if(!type||!notes)return;
+ const boarded=minutesOf($('csTimeOn')?.value),scheduled=minutesOf(selectedJourney.scheduled);
+ if(!Number.isFinite(boarded)||!Number.isFinite(scheduled)){clearAutoReliability();return;}
+ const delay=boarded-scheduled;
+ if(delay<=0){clearAutoReliability();return;}
+ if(type.value&&type.value!=='Late Running'){autoComment='';autoCategory=false;return;}
+ if(!type.value){type.value='Late Running';autoCategory=true;notify(type);}
+ const comment='Service late by '+delay+' minute'+(delay===1?'':'s');
+ const lines=notes.value?notes.value.split('\n'):[];
+ const index=autoComment?lines.indexOf(autoComment):-1;
+ if(index>=0)lines[index]=comment;else if(!lines.includes(comment))lines.push(comment);
+ const next=lines.join('\n');autoComment=comment;
+ if(notes.value!==next){notes.value=next;notify(notes);}
+}
 function apply(row,name,code,coords){
+ selectedJourney=null;clearAutoReliability();
  const service=$('csService'),search=$('csServiceSearch');
  const wrap=document.querySelector('[data-for-service="csService"]');
  if(wrap?._clear)wrap._clear();
@@ -131,8 +176,10 @@ function init(){
  const box=$('csNextBusTools');
  if(!box||!$('csNextBusBtn'))return false;
  if(box.dataset.bound==='1')return true;
+ document.addEventListener('input',e=>{if(e.target.id==='csTimeOn')updateReliability();});
+ document.addEventListener('change',e=>{if(['csTimeOn','csDate','csService','csFleet','csBoarding','csDestination','csDestinationChoice','csDestinationManual'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v14';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v15';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
@@ -152,6 +199,8 @@ function init(){
   if(!name){status('Stop name unavailable.');return false;}
   if(!document.getElementById('checksheet')?.classList.contains('active')||box.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return false;}
   apply(row,name,code,coords);
+  const identity=formIdentity();
+  if(row.scheduled&&row.date===identity[0]){selectedJourney={scheduled:row.scheduled,identity};updateReliability();}
   const toggle=$('toggleCheckEntryBtn');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();
   status('Added '+row.service+(row.fleet?' · '+row.fleet:' · Enter fleet manually'));return true;
  }
@@ -181,7 +230,7 @@ function init(){
   }
   const scroll=document.createElement('div');scroll.className='csDepartureScroll';
   const table=document.createElement('table');table.className='csDepartureTable';
-  table.innerHTML='<thead><tr><th scope="col">Service</th><th scope="col">Destination / Fleet</th><th scope="col">Scheduled</th></tr></thead>';
+  table.innerHTML='<thead><tr><th scope="col">Service</th><th scope="col">Destination / Fleet</th><th scope="col">Scheduled / Expected</th></tr></thead>';
   const tbody=document.createElement('tbody');table.appendChild(tbody);
   for(const row of data.rows){
    const tr=document.createElement('tr');const service=document.createElement('td');
@@ -189,7 +238,9 @@ function init(){
    service.appendChild(badge);tr.appendChild(service);
    const destination=document.createElement('td');const name=document.createElement('strong');name.textContent=row.destination;destination.appendChild(name);
    const fleet=document.createElement('small');fleet.textContent=row.fleet?'Fleet '+row.fleet:'Fleet not listed';destination.appendChild(fleet);tr.appendChild(destination);
-   const time=document.createElement('td');time.textContent=row.scheduled||'—';if(row.lateLabel){const late=document.createElement('small');late.className='csBusLate';late.textContent=row.lateLabel;time.appendChild(late);}tr.appendChild(time);
+   const time=document.createElement('td');time.textContent=row.scheduled||'—';
+   const eta=document.createElement('small');eta.textContent=row.expected?'Est. '+row.expected:'Est. —';time.appendChild(eta);
+   if(row.lateLabel){const late=document.createElement('small');late.className='csBusLate';late.style.color=row.delay===null?'#c5d2dc':row.delay>0?'#ff8585':row.delay<0?'#ffc76d':'#7bd9a4';late.textContent=row.lateLabel;time.appendChild(late);}tr.appendChild(time);
    const actionRow=document.createElement('tr');actionRow.className='csBusActionRow';
    const actionCell=document.createElement('td');actionCell.colSpan=3;
    const buttons=document.createElement('div');buttons.className='csBusRowActions';
@@ -233,7 +284,10 @@ function init(){
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
  main.onclick=()=>{if(busy)return;if(main.getAttribute('aria-expanded')==='true'){reset();return;}chooseStops();};
- document.addEventListener('click',e=>{if(e.target.closest('#clearCheckFormBtn,#saveCheckSheetBtn,[data-open="home"],[data-check-type]'))reset();});
+ document.addEventListener('click',e=>{
+  if(e.target.closest('#clearCheckFormBtn')){selectedJourney=null;clearAutoReliability();}
+  if(e.target.closest('#clearCheckFormBtn,#saveCheckSheetBtn,[data-open="home"],[data-check-type]'))reset();
+ });
  return true;
 }
 if(!init()){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else {let n=0;const timer=setInterval(()=>{if(init()||++n>120)clearInterval(timer);},250);}}
