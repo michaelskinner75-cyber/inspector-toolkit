@@ -72,6 +72,11 @@ function markButtons(){
  document.querySelectorAll('[data-check-filter]').forEach(b=>b.classList.toggle('active',b.dataset.checkFilter===activeFilter));
 }
 function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// Read the saved reliability field directly, independently of the NSA decorator.
+function hasRecordedReliabilityIssue(value){
+ const issue=String(value??'').trim();
+ return Boolean(issue&&!/^(?:none|no (?:service\s*(?:\/\s*)?)?(?:reliability\s*(?:\/\s*)?)?issues?(?: to record| recorded)?(?:\s*\(optional\))?|n\s*\/\s*a|not applicable|[-–—])$/i.test(issue));
+}
 function splitCheckNotes(value){
  const vehicle=[],driver=[];
  String(value||'').split(/\r?\n/).forEach(part=>{
@@ -146,8 +151,9 @@ function renderFixedChecks(){
   const status=typeof statusMark==='function'?statusMark(r):(r[13]||'OK');
   const cls=typeof statusClass==='function'?statusClass(r):'';
   const notes=splitCheckNotes(r[14]);
+  const reliabilityMarker=hasRecordedReliabilityIssue(r[20])?'<span class="pcfReliabilityMarker">RELIABILITY ISSUE</span>':'';
   const details=[ref?'<b>Offence Reference: '+safe(ref)+'</b>':'','Inspector: '+safe(r[2]||'-'),'Depot: '+safe(r[3]||'-'),'Driver: '+safe(r[4]||'-'),'Service: '+safe(r[5]||'-'),'Fleet: '+safe(r[6]||'-'),'Date: '+safe(date),'Scheduled time: '+safe(scheduled||'Not recorded'),'Time boarded: '+safe(timeOn),'Journey: '+safe((r[8]||'-')+' to '+(r[9]||'-')),'NSA: '+safe(r[10]||'-')+(r[10]==='No'?' - '+safe(r[11]||'-')+' - '+safe(r[12]||'-'):''),(r[20]?'Service / Reliability Issues: '+safe(r[20]):''),'Driver Report: '+safe(r[13]||'-'),(notes.driver?safe(notes.driver):'')].filter(Boolean);
-  return '<div class="compactCheck '+safe(cls)+'" data-pcf-key="'+safe(key)+'"><div class="compactTop" role="button" tabindex="0" aria-expanded="'+aria+'" aria-controls="pcf'+i+'" data-toggle="pcf'+i+'"><div class="compactMain">'+safe(date)+' '+safe(timeOn)+' | '+safe(r[5]||'-')+' | '+safe(r[6]||'-')+' | '+safe(r[4]||'-')+' | '+safe(status)+(ref?' | '+safe(ref):'')+'</div><div class="compactSub">'+safe(r[3]||'-')+' • '+safe(r[8]||'-')+' → '+safe(r[9]||'-')+' • '+safe(r[2]||'-')+'</div></div><div class="compactDetails'+openClass+'" id="pcf'+i+'" data-vehicle-notes="'+safe(notes.vehicle)+'" data-service-reliability="'+safe(r[20]||'')+'">'+details.join('<br>')+'</div></div>';
+  return '<div class="compactCheck '+safe(cls)+'" data-pcf-key="'+safe(key)+'"><div class="compactTop" role="button" tabindex="0" aria-expanded="'+aria+'" aria-controls="pcf'+i+'" data-toggle="pcf'+i+'"><div class="compactMain">'+safe(date)+' '+safe(timeOn)+' | '+safe(r[5]||'-')+' | '+safe(r[6]||'-')+' | '+safe(r[4]||'-')+' | '+safe(status)+(ref?' | '+safe(ref):'')+'</div><div class="compactSub">'+safe(r[3]||'-')+' • '+safe(r[8]||'-')+' → '+safe(r[9]||'-')+' • '+safe(r[2]||'-')+'</div>'+reliabilityMarker+'</div><div class="compactDetails'+openClass+'" id="pcf'+i+'" data-vehicle-notes="'+safe(notes.vehicle)+'" data-service-reliability="'+safe(r[20]||'')+'">'+details.join('<br>')+'</div></div>';
  }).join('')||'No checks or other work for this view.';
  markButtons();
 }
@@ -168,6 +174,9 @@ if(!document.getElementById('pcfOtherWorkStyle')){
 #checkList .compactCheck[data-pcf-key]:not(:has(.compactDetails.show)) .compactSub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #checkList .compactCheck[data-pcf-key] .checkStatusStack{position:static!important;transform:none!important;display:flex!important;flex-direction:row!important;flex-wrap:wrap;align-items:center;width:auto!important;gap:4px!important;margin-top:4px}
 #checkList .compactCheck[data-pcf-key] .checkStatusStack>span{font-size:8px!important;padding:3px 5px!important;border-radius:4px!important;line-height:1.1!important}
+#checkList .compactCheck[data-pcf-key] .pcfReliabilityMarker{display:table;margin-top:4px;background:#b93440;color:#fff;font-size:8px;font-weight:900;padding:3px 5px;border-radius:4px;line-height:1.1}
+#checkList .compactCheck[data-pcf-key]:has(.pcfReliabilityMarker) .checkStatusStack>.reliabilityIssueBadge{display:none!important}
+#checkList .compactCheck[data-pcf-key]:has(.pcfReliabilityMarker) .checkStatusStack:not(:has(> .nsaBad, > :not(.nsaBadge):not(.reliabilityIssueBadge))){display:none!important;margin-top:0!important}
 #checkList .compactCheck[data-pcf-key].pcfOtherWork .checkStatusStack{display:none!important}
 #checkList .compactCheck[data-pcf-key] .savedCheckShareBtn{display:none!important}
 #checkList .compactCheck[data-pcf-key]:has(.compactDetails.show) .savedCheckShareBtn{position:static!important;display:inline-block!important;margin-top:8px;min-height:36px}
