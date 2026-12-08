@@ -135,26 +135,47 @@ function clearAutoReliability(){
  if(autoCategory&&type.value==='Late Running'&&wasAuto&&!notes.value.trim()){type.value='';notify(type);}
  autoComment='';autoCategory=false;
 }
-function formIdentity(){return ['csDate','csService','csFleet','csBoarding','csDestination'].map(id=>clean($(id)?.value));}
-function minutesOf(value){const m=/^(\d{2}):(\d{2})$/.exec(String(value||''));return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:NaN;}
-function updateReliability(){
+function formDate(){
+ const raw=clean($('csDate')?.value);
+ if(!raw)return '';
+ return typeof window.normaliseDateForSave==='function'?window.normaliseDateForSave(raw):raw;
+}
+function formIdentity(){return [formDate(),clean($('csService')?.value).toUpperCase(),clean($('csFleet')?.value),clean($('csBoarding')?.value).toLowerCase(),clean($('csDestination')?.value).toLowerCase()];}
+function minutesOf(value){const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(value||'').trim());return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:NaN;}
+function sameJourney(){
+ const current=formIdentity(),original=selectedJourney.identity;
+ // A fleet that was not supplied by the live feed can be entered manually.
+ if(!original[2]&&current[2])original[2]=current[2];
+ // The date input may be initialised by another Hub script after auto-fill.
+ if(!original[0]&&current[0]===selectedJourney.date)original[0]=current[0];
+ return current.every((v,i)=>v===original[i])&&(!current[0]||current[0]===selectedJourney.date);
+}
+function updateReliability(useBoarded=false){
  if(!selectedJourney)return;
- const current=formIdentity();
- if(current.some((v,i)=>v!==selectedJourney.identity[i])){selectedJourney=null;clearAutoReliability();return;}
+ if(!sameJourney()){selectedJourney=null;clearAutoReliability();return;}
  const type=$('csServiceReliability'),notes=$('csServiceReliabilityNotes');
  if(!type||!notes)return;
+ if(useBoarded)selectedJourney.useBoarded=true;
  const boarded=minutesOf($('csTimeOn')?.value),scheduled=minutesOf(selectedJourney.scheduled);
- if(!Number.isFinite(boarded)||!Number.isFinite(scheduled)){clearAutoReliability();return;}
- const delay=boarded-scheduled;
- if(delay<=0){clearAutoReliability();return;}
- if(type.value&&type.value!=='Late Running'){autoComment='';autoCategory=false;return;}
+ const actual=selectedJourney.useBoarded&&Number.isFinite(boarded)&&Number.isFinite(scheduled);
+ const delay=actual?boarded-scheduled:selectedJourney.delay;
+ if(!Number.isFinite(delay)||delay<=0){clearAutoReliability();return;}
+ if(type.value&&type.value!=='Late Running'){clearAutoReliability();return;}
  if(!type.value){type.value='Late Running';autoCategory=true;notify(type);}
- const comment='Service late by '+delay+' minute'+(delay===1?'':'s');
+ const comment='Service late by '+delay+' minute'+(delay===1?'':'s')+(actual?'':' (estimated)');
  const lines=notes.value?notes.value.split('\n'):[];
  const index=autoComment?lines.indexOf(autoComment):-1;
  if(index>=0)lines[index]=comment;else if(!lines.includes(comment))lines.push(comment);
  const next=lines.join('\n');autoComment=comment;
  if(notes.value!==next){notes.value=next;notify(notes);}
+}
+function selectJourney(row){
+ selectedJourney={date:row.date,scheduled:row.scheduled,delay:Number.isFinite(row.delay)?row.delay:null,identity:formIdentity(),useBoarded:false};
+ const picked=selectedJourney;
+ // Populate from the selected live bus immediately, without waiting for a time input.
+ updateReliability();
+ // The form is built by other scripts; allow a late-mounted reliability section.
+ for(const ms of [100,400,1000])setTimeout(()=>{if(selectedJourney===picked&&(!$('csServiceReliability')?.value||!$('csServiceReliabilityNotes')?.value))updateReliability();},ms);
 }
 function apply(row,name,code,coords){
  selectedJourney=null;clearAutoReliability();
@@ -176,10 +197,11 @@ function init(){
  const box=$('csNextBusTools');
  if(!box||!$('csNextBusBtn'))return false;
  if(box.dataset.bound==='1')return true;
- document.addEventListener('input',e=>{if(e.target.id==='csTimeOn')updateReliability();});
- document.addEventListener('change',e=>{if(['csTimeOn','csDate','csService','csFleet','csBoarding','csDestination','csDestinationChoice','csDestinationManual'].includes(e.target.id))updateReliability();});
+ document.addEventListener('input',e=>{if(e.target.id==='csTimeOn')updateReliability(true);},true);
+ document.addEventListener('change',e=>{if(e.target.id==='csTimeOn')updateReliability(true);else if(['csDate','csService','csFleet','csBoarding','csDestination','csDestinationChoice','csDestinationManual'].includes(e.target.id))updateReliability();});
+ document.addEventListener('focusout',e=>{if(e.target.id==='csTimeOn'&&e.target.value)updateReliability(true);});
  box.dataset.bound='1';
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v15';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v16';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
@@ -199,9 +221,8 @@ function init(){
   if(!name){status('Stop name unavailable.');return false;}
   if(!document.getElementById('checksheet')?.classList.contains('active')||box.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return false;}
   apply(row,name,code,coords);
-  const identity=formIdentity();
-  if(row.scheduled&&row.date===identity[0]){selectedJourney={scheduled:row.scheduled,identity};updateReliability();}
   const toggle=$('toggleCheckEntryBtn');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();
+  if(row.scheduled)selectJourney(row);
   status('Added '+row.service+(row.fleet?' · '+row.fleet:' · Enter fleet manually'));return true;
  }
  function openBusTimes(url,title){
