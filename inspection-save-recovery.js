@@ -4,7 +4,7 @@
 // Own only the check-sheet Save button. Other forms retain their existing handlers.
 const OUTBOX='inspectorHubInspectionOutboxV1';
 const DRAFT_PREFIX='inspectorHubInspectionDraftV1:';
-const FIELDS=['csDate','csDepot','csDepotOther','csDriver','csService','csServiceSearch','csFleet','csTimeOn','csBoarding','csDestination','csDestinationChoice','csDestinationManual','csNSA','csNSAFault','csNSANotes','csDriverReport','csDriverReason','csNatureOffence','csPassengers','csJourneyStatus','csConfirmedEarly','csVehicleIssue','csVehicleIssueNotes','csServiceReliability','csServiceReliabilityNotes'];
+const FIELDS=['csDate','csDepot','csDepotOther','csDriver','csService','csServiceSearch','csFleet','csTimeOn','csScheduledTime','csBoarding','csDestination','csDestinationChoice','csDestinationManual','csNSA','csNSAFault','csNSANotes','csDriverReport','csDriverReason','csNatureOffence','csPassengers','csJourneyStatus','csConfirmedEarly','csVehicleIssue','csVehicleIssueNotes','csServiceReliability','csServiceReliabilityNotes'];
 const $=id=>document.getElementById(id);
 const val=id=>String($(id)?.value||'').trim();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -188,6 +188,8 @@ function storeLocal(row){
 function resetForm(){
  restoring=true;
  try{
+  if(typeof window.inspectorClearScheduledTiming==='function')window.inspectorClearScheduledTiming();
+  if($('csScheduledTime'))$('csScheduledTime').value='';
   if(typeof clearCheckForm==='function')clearCheckForm();
   ['csServiceSearch','csDestinationChoice','csDestinationManual','csNatureOffence','csPassengers','csVehicleIssueNotes','csServiceReliabilityNotes','csServiceReliability'].forEach(id=>{if($(id))$(id).value='';});
   if($('csVehicleIssue'))$('csVehicleIssue').value='No Vehicle Issues';
@@ -200,6 +202,7 @@ function resetForm(){
 }
 function submit(){
  if(working&&queue.length>30){feedback();return;}
+ if(typeof window.inspectorUpdateScheduledTiming==='function')window.inspectorUpdateScheduledTiming();
  const built=buildRows();if(!built)return;
  const entry={id:String(Date.now())+'-'+Math.random().toString(36).slice(2,10),inspector:getName(),createdAt:Date.now(),items:built.items};
  // A durable local record is mandatory before the form can be cleared.
