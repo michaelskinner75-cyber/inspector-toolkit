@@ -18,6 +18,19 @@ function labelled(lines,labels){
 }
 function formatSavedDate(v){try{return typeof formatDateValue==='function'?formatDateValue(v):String(v||'-');}catch(e){return String(v||'-');}}
 function formatSavedTime(v){try{return typeof formatTimeValue==='function'?formatTimeValue(v):String(v||'-');}catch(e){return String(v||'-');}}
+function timingValue(v){
+ if(typeof v==='number'&&v>=0&&v<1){const n=Math.round(v*1440)%1440;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+ const raw=String(v??'').trim();if(!raw||raw==='-'||raw==='Not recorded')return '';
+ const m=raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+ if(m&&+m[1]<24&&+m[2]<60)return m[1].padStart(2,'0')+':'+m[2];
+ const f=formatSavedTime(v);return /^\d{2}:\d{2}$/.test(f)?f:'';
+}
+function timingDifference(scheduled,actual){
+ const s=timingValue(scheduled),a=timingValue(actual);if(!s||!a)return '';
+ const mins=v=>Number(v.slice(0,2))*60+Number(v.slice(3,5));
+ let d=mins(a)-mins(s);if(d<-720)d+=1440;else if(d>720)d-=1440;
+ if(!d)return 'On time';const n=Math.abs(d);return n+' minute'+(n===1?'':'s')+(d>0?' late':' early');
+}
 function inspectionRows(){
  const rows=[];
  try{if(typeof cloud!=='undefined'&&cloud&&Array.isArray(cloud['Inspections']))rows.push(...cloud['Inspections']);}catch(e){}
@@ -38,7 +51,7 @@ function reportFromRow(r){
   destination:String(r[9]||'-').trim()||'-',nsa:String(r[10]||'-').trim()||'-',nsaDetails,
   driverReport:String(r[13]||'-').trim()||'-',reason:String(r[14]||'-').trim()||'-',
   offenceRef:String(r[15]||'').trim(),nature:String(r[16]||'').trim(),passengers:String(r[17]||'').trim(),
-  reliability:String(r[20]||'').trim()
+  reliability:String(r[20]||'').trim(),scheduled:timingValue(r[21])
  };
 }
 function reportFromCard(card){
@@ -47,9 +60,13 @@ function reportFromCard(card){
  const saved=rowByReference(offenceRef);
  if(saved)return reportFromRow(saved);
 
- const dateLine=x.find(v=>/^\d{1,2}\/\d{1,2}\/\d{2,4}\s+\d{1,2}:\d{2}\b/.test(v)||/^\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}\b/.test(v))||x[0]||'-';
+ const header=card.querySelector('.compactMain')?.textContent||'';
+ const headerDate=header.split('|')[0].trim();
+ const dateLine=x.find(v=>/^\d{1,2}\/\d{1,2}\/\d{2,4}\s+\d{1,2}:\d{2}\b/.test(v)||/^\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}\b/.test(v))||labelled(x,['Date'])||headerDate||'-';
  const dateIndex=Math.max(0,x.indexOf(dateLine));
  const dt=splitDateTime(strip(dateLine,['Inspection date/time','Date']));
+ const headerDT=splitDateTime(headerDate);
+ if(dt.time==='-'&&headerDT.date===dt.date)dt.time=headerDT.time;
  const val=(labels,offset)=>labelled(x,labels)||strip(x[dateIndex+offset],labels);
 
  const journey=parseJourney(val(['Journey'],7));
@@ -61,19 +78,19 @@ function reportFromCard(card){
  if(!reason&&reportIndex>=0){
   reason=x.slice(reportIndex+1).filter(v=>{
    const s=String(v||'').trim().toLowerCase();
-   return !['offence reference:','nature of offence:','passengers:','inspector:','depot:','driver:','service:','fleet:','fleet number:','time checked:','time boarded:','journey:','nsa:','driver report:'].some(p=>s.startsWith(p));
+   return !['offence reference:','nature of offence:','passengers:','inspector:','depot:','driver:','service:','fleet:','fleet number:','time checked:','time boarded:','scheduled time:','date:','journey:','nsa:','driver report:'].some(p=>s.startsWith(p));
   }).join('\n').trim();
  }
- if(!reason)reason=strip(x[dateIndex+10],['Driver report reason / inspection notes','Reason','Notes']);
+ if(!reason&&!labelled(x,['Inspector']))reason=strip(x[dateIndex+10],['Driver report reason / inspection notes','Reason','Notes']);
 
  return{
-  date:dt.date,savedTime:dt.time,inspector:val(['Inspector'],1),depot:val(['Depot'],2),driver:val(['Driver'],3),
+  date:labelled(x,['Date'])||dt.date,savedTime:dt.time,inspector:val(['Inspector'],1),depot:val(['Depot'],2),driver:val(['Driver'],3),
   service:val(['Service'],4),fleet:val(['Fleet Number','Fleet'],5),timeChecked:val(['Time Checked','Time boarded'],6),
   boarding:journey.boarding,destination:journey.destination,nsa:strip(nsaParts[0],['NSA Working']),
   nsaDetails:strip(nsaParts.slice(1).join(' - ')||((nsaParts[0]||'')==='Yes'?'Fully Working':'-'),['Details']),
   driverReport:labelled(x,['Driver Report'])||val(['Driver Report'],9),reason:reason||'-',offenceRef,
   nature:labelled(x,['Nature of Offence']),passengers:labelled(x,['Passengers']),
-  reliability:labelled(x,['Service Reliability / Issues','Service reliability / issues'])
+  reliability:labelled(x,['Service Reliability / Issues','Service reliability / issues']),scheduled:timingValue(labelled(x,['Scheduled time']))
  };
 }
 function splitVehicleDriverNotes(reason){
@@ -99,14 +116,14 @@ async function makePdf(d,name){
  function newPage(){footer();pdf.addPage();fill(C.white);pdf.rect(0,0,W,H,'F');y=24;}
  function ensure(h){if(y+h>H-42)newPage();}
  function sectionTitle(text){ensure(34);fill(C.navy);pdf.rect(left,y,contentW,28,'F');fill(C.orange);pdf.rect(left,y,6,28,'F');colour(C.white);pdf.setFont('helvetica','bold');pdf.setFontSize(14);pdf.text(text.toUpperCase(),left+15,y+19);y+=28;}
- function tableRow(label,value){const labelW=190;const labelText=String(label||'-');const valueText=String(value||'-');pdf.setFont('helvetica','bold');pdf.setFontSize(10.5);const labelLines=pdf.splitTextToSize(labelText,labelW-20);pdf.setFont('helvetica','normal');pdf.setFontSize(11);const valueLines=pdf.splitTextToSize(valueText,contentW-labelW-22);const lineHeight=13,topPad=11,bottomPad=8;const labelHeight=topPad+(labelLines.length*lineHeight)+bottomPad;const valueHeight=topPad+(valueLines.length*lineHeight)+bottomPad;const h=Math.max(31,labelHeight,valueHeight);ensure(h);fill(C.light);pdf.rect(left,y,labelW,h,'F');fill(C.white);pdf.rect(left+labelW,y,contentW-labelW,h,'F');pdf.setDrawColor(C.line[0],C.line[1],C.line[2]);pdf.rect(left,y,contentW,h,'S');pdf.line(left+labelW,y,left+labelW,y+h);colour(C.label);pdf.setFont('helvetica','bold');pdf.setFontSize(10.5);pdf.text(labelLines,left+10,y+18);colour(C.text);pdf.setFont('helvetica','normal');pdf.setFontSize(11);pdf.text(valueLines,left+labelW+10,y+18);y+=h;}
+ function tableRow(label,value){const labelW=190;const labelText=String(label||'-');const valueText=String(value||'-');pdf.setFont('helvetica','bold');pdf.setFontSize(10.5);const labelLines=pdf.splitTextToSize(labelText,labelW-20);pdf.setFont('helvetica','normal');pdf.setFontSize(11);const valueLines=pdf.splitTextToSize(valueText,contentW-labelW-22);const lineHeight=13,topPad=d.scheduled?8:11,bottomPad=d.scheduled?6:8;const labelHeight=topPad+(labelLines.length*lineHeight)+bottomPad;const valueHeight=topPad+(valueLines.length*lineHeight)+bottomPad;const h=Math.max(d.scheduled?27:31,labelHeight,valueHeight);ensure(h);fill(C.light);pdf.rect(left,y,labelW,h,'F');fill(C.white);pdf.rect(left+labelW,y,contentW-labelW,h,'F');pdf.setDrawColor(C.line[0],C.line[1],C.line[2]);pdf.rect(left,y,contentW,h,'S');pdf.line(left+labelW,y,left+labelW,y+h);colour(C.label);pdf.setFont('helvetica','bold');pdf.setFontSize(10.5);pdf.text(labelLines,left+10,y+18);colour(C.text);pdf.setFont('helvetica','normal');pdf.setFontSize(11);pdf.text(valueLines,left+labelW+10,y+18);y+=h;}
  fill(C.white);pdf.rect(0,0,W,H,'F');
  const logo=await imageData(LOGO);fill(C.white);pdf.rect(margin,y,W-margin*2,66,'F');if(logo){try{pdf.addImage(logo,'PNG',left+4,y+10,142,38);}catch(e){}}else{colour(C.navy);pdf.setFont('helvetica','bold');pdf.setFontSize(18);pdf.text('Stagecoach',left+4,y+34);}colour(C.navy);pdf.setFont('helvetica','bold');pdf.setFontSize(9);pdf.text('STAGECOACH SOUTH SCOTLAND',right-2,y+30,{align:'right'});y+=66;
  fill(C.navy);pdf.rect(margin,y,W-margin*2,58,'F');fill(C.orange);pdf.rect(margin,y+55,W-margin*2,3,'F');colour(C.white);pdf.setFont('helvetica','bold');pdf.setFontSize(18);pdf.text('INSPECTOR CHECK SHEET / REPORT RECORD',left,y+35);y+=58;
  const created=new Date();const metaH=46,metaW=(W-margin*2)/3;fill(C.light);pdf.rect(margin,y,W-margin*2,metaH,'F');pdf.setDrawColor(C.line[0],C.line[1],C.line[2]);pdf.rect(margin,y,W-margin*2,metaH,'S');pdf.line(margin+metaW,y,margin+metaW,y+metaH);pdf.line(margin+metaW*2,y,margin+metaW*2,y+metaH);
  const meta=[['INSPECTOR',d.inspector],['REPORT CREATED',created.toLocaleDateString('en-GB')],['TIME',created.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})]];meta.forEach((m,i)=>{const x=margin+i*metaW+14;colour([101,119,133]);pdf.setFont('helvetica','normal');pdf.setFontSize(7.5);pdf.text(m[0],x,y+15);colour(C.text);pdf.setFont('helvetica','bold');pdf.setFontSize(10.5);pdf.text(String(m[1]||'-'),x,y+31);});y+=60;
  sectionTitle('Inspection Details');tableRow('Date',d.date);tableRow('Time Checked',d.timeChecked);tableRow('Driver',d.driver);tableRow('Depot',d.depot);tableRow('Fleet Number',d.fleet);y+=14;
- sectionTitle('Journey Details');tableRow('Service',d.service);tableRow('Boarding point',d.boarding);tableRow('Destination',d.destination);y+=14;
+ sectionTitle('Journey Details');tableRow('Service',d.service);tableRow('Boarding point',d.boarding);tableRow('Destination',d.destination);tableRow('Scheduled Time',timingValue(d.scheduled)||'Not recorded');const actual=timingValue(d.timeChecked),difference=timingDifference(d.scheduled,actual);tableRow('Actual Time',actual?(actual+(difference?' ('+difference+')':'')):'Not recorded');y+=14;
  sectionTitle('NSA');tableRow('NSA Working',d.nsa);tableRow('Details',d.nsaDetails);y+=14;
  const notes=splitVehicleDriverNotes(d.reason);
  if(notes.vehicle){sectionTitle('Vehicle Issues');tableRow('Vehicle issues / comments',notes.vehicle);y+=14;}
