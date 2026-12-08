@@ -76,7 +76,7 @@ function apply(row,name,code){
   choice.value=exact?row.destination:'__manual__';manual.style.display=exact?'none':'block';manual.value=exact?'':row.destination;
  }
  field('csFleet',row.fleet||'');
- const boarding=$('csBoarding');if(boarding){boarding.dataset.stopCode=code||'';delete boarding.dataset.stopLat;delete boarding.dataset.stopLon;field('csBoarding',name);}
+ const boarding=$('csBoarding');if(boarding){boarding.dataset.stopCode=code||'';boarding.dataset.nextBusStopName=name;delete boarding.dataset.stopLat;delete boarding.dataset.stopLon;field('csBoarding',name);}
 }
 function init(){
  const body=document.querySelector('#csLiveMap .csMapBody');if(!body||$('csNextBusTools'))return false;
@@ -109,7 +109,7 @@ function init(){
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
  function selected(){
-  const value=$('csBoarding')?.value||'',code=stopCode(value);
+  const boarding=$('csBoarding'),value=boarding?.value||'',code=stopCode(value)||(value&&value===boarding?.dataset.nextBusStopName?stopCode(boarding.dataset.stopCode):'');
   return code?{code,name:clean(value.replace(/\s*\([^)]*\)\s*$/,''))}:null;
  }
  $('csNextBusBtn').onclick=async()=>{
@@ -130,7 +130,9 @@ function init(){
  $('csNextBusPasteBtn').onclick=()=>{
   const text=$('csNextBusPaste').value,parsed=parseText(text),s=selected();
   const row=parsed.rows[0];if(!row){status('Could not read a departure. Copy the service, destination, fleet and departure time together.');return;}
-  const name=parsed.name||chosen?.name||s?.name||clean($('csBoarding')?.value);
+  const first=clean(text.split(/\r?\n/).find(l=>clean(l))||'');
+  const heading=first&&!routeOK(first)&&!first.includes('|')&&!/\t|\d{1,2}:\d{2}|^To\b|^#/.test(first)?first:'';
+  const name=parsed.name||heading||chosen?.name||s?.name||clean($('csBoarding')?.value);
   if(!name){status('Enter the boarding stop in the inspection or copy the stop heading as well.');return;}
   use(row,name,stopCode(text)||chosen?.code||s?.code||'');
  };
