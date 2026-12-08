@@ -54,11 +54,25 @@ function reportFromRow(r){
   reliability:String(r[20]||'').trim(),scheduled:timingValue(r[21])
  };
 }
+function reliabilityFromCard(card,lines){
+ const stored=card.querySelector('.compactDetails')?.dataset?.serviceReliability;
+ if(stored&&stored.trim())return stored.trim();
+ // Older and newer versions of the cards use different slash placement.
+ const start=lines.findIndex(line=>/^Service\s*(?:\/\s*Reliability\s+Issues|Reliability\s*\/\s*Issues)\s*:/i.test(line));
+ if(start<0)return '';
+ const first=lines[start].slice(lines[start].indexOf(':')+1).trim();
+ const remaining=[];
+ for(let i=start+1;i<lines.length;i++){
+  if(/^(?:Driver Report|Driver report reason|Offence Reference|Nature of Offence|Passengers|Vehicle Issues?|Journey Status|Confirmed Early Running|NSA|Date|Inspector|Depot|Driver|Service|Fleet(?: Number)?|Time Boarded|Scheduled Time|Journey)\s*:/i.test(lines[i]))break;
+  remaining.push(lines[i]);
+ }
+ return [first,...remaining].filter(Boolean).join('\n');
+}
 function reportFromCard(card){
  const x=linesFromCard(card);
  const offenceRef=labelled(x,['Offence Reference']);
  const saved=rowByReference(offenceRef);
- if(saved)return reportFromRow(saved);
+ if(saved){const d=reportFromRow(saved);if(!d.reliability)d.reliability=reliabilityFromCard(card,x);return d;}
 
  const header=card.querySelector('.compactMain')?.textContent||'';
  const headerDate=header.split('|')[0].trim();
@@ -90,7 +104,7 @@ function reportFromCard(card){
   nsaDetails:strip(nsaParts.slice(1).join(' - ')||((nsaParts[0]||'')==='Yes'?'Fully Working':'-'),['Details']),
   driverReport:labelled(x,['Driver Report'])||val(['Driver Report'],9),reason:reason||'-',offenceRef,
   nature:labelled(x,['Nature of Offence']),passengers:labelled(x,['Passengers']),
-  reliability:labelled(x,['Service / Reliability Issues','Service Reliability / Issues']),scheduled:timingValue(labelled(x,['Scheduled time']))
+  reliability:reliabilityFromCard(card,x),scheduled:timingValue(labelled(x,['Scheduled time']))
  };
 }
 function splitVehicleDriverNotes(reason){
@@ -126,7 +140,7 @@ async function makePdf(d,name){
  sectionTitle('NSA');tableRow('NSA Working',d.nsa);tableRow('Details',d.nsaDetails);y+=14;
  const notes=splitVehicleDriverNotes(d.reason);
  if(notes.vehicle){sectionTitle('Vehicle Issues');tableRow('Vehicle issues / comments',notes.vehicle);y+=14;}
- if(d.reliability){sectionTitle('Service / Reliability Issues');tableRow('Service / reliability issues',d.reliability);y+=14;}
+ sectionTitle('Service / Reliability Issues');tableRow('Service / reliability issues',d.reliability||'No issues recorded');y+=14;
  sectionTitle('Driver');tableRow('Driver Report',d.driverReport);
  const isOffence=/offence/i.test(String(d.driverReport||''))||d.offenceRef||d.nature||d.passengers;
  if(isOffence){
