@@ -174,7 +174,8 @@ function buildRows(){
  const reliabilityType=val('csServiceReliability');
  const reliabilityNotes=val('csServiceReliabilityNotes');
  const reliabilityText=[reliabilityType,reliabilityNotes].filter(Boolean).join(' — ');
- const row=[date,time,inspector,depot,driver,service,fleet,boarded,val('csBoarding'),destination,val('csNSA'),val('csNSAFault'),val('csNSANotes'),reportType,reportReason,ref,nature,passengers,status,early,reliabilityText];
+ const scheduled=val('csScheduledTime');
+ const row=[date,time,inspector,depot,driver,service,fleet,scheduled&&!val('csTimeOn')?'':boarded,val('csBoarding'),destination,val('csNSA'),val('csNSAFault'),val('csNSANotes'),reportType,reportReason,ref,nature,passengers,status,early,reliabilityText,scheduled];
  const items=[{sheet:'Inspections',row,confirmed:false,sentAt:0},
   {sheet:'NSA Faults',row:[date,time,inspector,depot,fleet,service,driver,row[10],row[11],row[12],row[8],row[9],'Inspector Check Sheet'],confirmed:false,sentAt:0}];
  if(reportType!=='No Driver Report')items.push({sheet:'Driver Reports',row:[date,time,inspector,driver,depot,reportType,reportReason,service,fleet,ref,row[8],row[9],nature,passengers,depot],confirmed:false,sentAt:0});
