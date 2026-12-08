@@ -134,20 +134,21 @@ function apply(row,name,code){
  const boarding=$('csBoarding');if(boarding){boarding.dataset.stopCode=code||'';boarding.dataset.nextBusStopName=name;delete boarding.dataset.stopLat;delete boarding.dataset.stopLon;field('csBoarding',name);}
 }
 function init(){
- const body=document.querySelector('#csLiveMap .csMapBody');if(!body||$('csNextBusTools'))return false;
- const box=document.createElement('div');box.id='csNextBusTools';
- box.innerHTML='<button type="button" id="csNextBusBtn">AUTO-FILL FROM NEXT BUS</button><div id="csNextBusStatus" role="status" aria-live="polite">Uses your selected boarding stop or finds nearby stops.</div><div id="csNextBusChoices"></div><details id="csNextBusManual"><summary>Use a different stop / paste departures</summary><input id="csNextBusStopCode" type="text" placeholder="BusTimes stop code or stop link" autocomplete="off"><button type="button" id="csNextBusLookup">Look up stop</button><textarea id="csNextBusPaste" rows="4" placeholder="Paste the stop heading and departure row (service, destination, fleet, times) copied from BusTimes"></textarea><button type="button" id="csNextBusPasteBtn">Use copied departure</button></details>';
- body.prepend(box);
+ const box=$('csNextBusTools');
+ if(!box||!$('csNextBusBtn'))return false;
+ if(box.dataset.bound==='1')return true;
+ box.dataset.bound='1';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csNextBusManual summary{min-height:30px;padding:0;font-size:12px;color:#c5d2dc}#csNextBusManual:not([open]){margin:0}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
- document.head.appendChild(style);
+ if(!$('csNextBusCss'))document.head.appendChild(style);
  const status=t=>{$('csNextBusStatus').textContent=t;};
  const choices=$('csNextBusChoices');
+ status('Ready. Uses your selected boarding stop or finds nearby stops.');
  let busy=false,chosen=null,revision=0;
  function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;choices.appendChild(b);}
  function use(row,name,code){
   if(!name){status('Stop name missing. Choose a boarding stop or paste its heading first.');return;}
-  if(!document.getElementById('checksheet')?.classList.contains('active')||document.getElementById('csLiveMap')?.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return;}
+  if(!document.getElementById('checksheet')?.classList.contains('active')||box.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return;}
   apply(row,name,code);choices.replaceChildren();$('csNextBusManual').open=false;
   status('Added '+row.service+' to '+row.destination+(row.fleet?' · Fleet '+row.fleet:' · Fleet not listed; enter manually')+' · '+name+'. Check before saving.');
  }
@@ -193,5 +194,5 @@ function init(){
  document.addEventListener('click',e=>{if(e.target.closest('#clearCheckFormBtn,#saveCheckSheetBtn,[data-open="home"],[data-check-type]')){revision++;choices.replaceChildren();chosen=null;status('Uses your selected boarding stop or finds nearby stops.');$('csNextBusPaste').value='';$('csNextBusStopCode').value='';$('csNextBusManual').open=false;}});
  return true;
 }
-let n=0;const timer=setInterval(()=>{if(init()||++n>120)clearInterval(timer);},250);
+if(!init()){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else {let n=0;const timer=setInterval(()=>{if(init()||++n>120)clearInterval(timer);},250);}}
 })();
