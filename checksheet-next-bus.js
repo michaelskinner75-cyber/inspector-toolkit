@@ -19,10 +19,10 @@ async function json(path){
 }
 function bounds(lat,lon,dy,dx){return new URLSearchParams({xmin:lon-dx,ymin:lat-dy,xmax:lon+dx,ymax:lat+dy}).toString();}
 function metres(lat,lon,y,x){return Math.hypot((y-lat)*111320,(x-lon)*111320*Math.cos(lat*Math.PI/180));}
-async function nearby(){
+async function nearby(force=false){
  const p=await new Promise((resolve,reject)=>{
   if(!navigator.geolocation)return reject(Error('Location permission unavailable'));
-  navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
+  navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:12000,maximumAge:force?0:30000});
  });
  const {latitude:lat,longitude:lon}=p.coords;
  const result=await json('/stops.json?'+bounds(lat,lon,.006,.012));
@@ -135,7 +135,7 @@ function init(){
   choices.appendChild(header);
   const actions=document.createElement('div');actions.className='csDepartureActions';choices.appendChild(actions);
   if(code){
-   const refresh=document.createElement('button');refresh.type='button';refresh.textContent='↻ Refresh live buses';refresh.onclick=()=>show(code,data.name);actions.appendChild(refresh);
+   const refresh=document.createElement('button');refresh.type='button';refresh.textContent='↻ Refresh live buses';refresh.onclick=()=>chooseStops(true);actions.appendChild(refresh);
    const link=document.createElement('button');link.type='button';link.textContent='View BusTimes stop';link.onclick=()=>openStop(code);actions.appendChild(link);
   }
   const scroll=document.createElement('div');scroll.className='csDepartureScroll';
@@ -171,14 +171,13 @@ function init(){
   const boarding=$('csBoarding'),value=boarding?.value||'',code=stopCode(value)||(value&&value===boarding?.dataset.nextBusStopName?stopCode(boarding.dataset.stopCode):'');
   return code?{code,name:clean(value.replace(/\s*\([^)]*\)\s*$/,''))}:null;
  }
- $('csNextBusBtn').onclick=async()=>{
+ async function chooseStops(force=false){
   if(busy)return;
-  if(main.getAttribute('aria-expanded')==='true'){reset();return;}
   expanded(true);
   const s=selected();
   busy=true;const token=++revision;$('csNextBusBtn').disabled=true;choices.replaceChildren();status('Finding stops…');
   try{
-   let stops;try{stops=await nearby();}catch(e){if(typeof window.inspectorFindNearbyStops!=='function')throw e;stops=await window.inspectorFindNearbyStops(false);}if(token!==revision)return;
+   let stops;try{stops=await nearby(force);}catch(e){if(typeof window.inspectorFindNearbyStops!=='function')throw e;stops=await window.inspectorFindNearbyStops(force);}if(token!==revision)return;
    const found=stops.filter(s=>stopCode(s.code)).slice(0,8);
    if(s&&!found.some(x=>stopCode(x.code)===s.code))found.unshift({...s,dist:null});
    if(!found.length)throw Error('No nearby stops with a code');
@@ -186,7 +185,8 @@ function init(){
    for(const s of found)button(s.name+(s.dist!=null?' · '+s.dist+' m':''),()=>show(stopCode(s.code),s.name));
   }catch(e){if(token!==revision)return;status('No nearby stops found.');if(s)button(s.name,()=>show(s.code,s.name));}
   finally{busy=false;$('csNextBusBtn').disabled=false;}
- };
+ }
+ main.onclick=()=>{if(busy)return;if(main.getAttribute('aria-expanded')==='true'){reset();return;}chooseStops();};
  document.addEventListener('click',e=>{if(e.target.closest('#clearCheckFormBtn,#saveCheckSheetBtn,[data-open="home"],[data-check-type]'))reset();});
  return true;
 }
