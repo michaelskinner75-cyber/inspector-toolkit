@@ -102,7 +102,7 @@ function buildLayout(){
   journey.grid.classList.add('inspectionRows');
   journey.grid.id='csUnifiedJourneyGrid';
   const vehicle=makeSection('Vehicle','vehicle');
-  const reliability=makeSection('Service Reliability / Issues','reliability');
+  const reliability=makeSection('Service / Reliability Issues','reliability');
   const driver=makeSection('Driver','driver');
 
   const serviceWrap=document.querySelector('[data-for-service="csService"]');
@@ -145,12 +145,12 @@ function buildLayout(){
   const reliabilitySelect=document.createElement('select');
   reliabilitySelect.id='csServiceReliability';
   reliabilitySelect.className='field full';
-  reliabilitySelect.setAttribute('aria-label','Service reliability / issues');
+  reliabilitySelect.setAttribute('aria-label','Service / reliability issues');
   reliabilitySelect.innerHTML='<option value="">No service reliability issues to record (optional)</option><option>Late Running</option><option>Early Running</option><option>Missed Journey</option><option>Cancelled Journey</option><option>Service Disruption</option><option>Other Service Issue</option>';
   const reliabilityNotes=document.createElement('textarea');
   reliabilityNotes.id='csServiceReliabilityNotes';
   reliabilityNotes.className='field full';
-  reliabilityNotes.placeholder='Service reliability / issues details (optional)';
+  reliabilityNotes.placeholder='Service / reliability issues details (optional)';
   reliability.grid.append(reliabilitySelect,reliabilityNotes);
 
   const report=$('csDriverReport');
