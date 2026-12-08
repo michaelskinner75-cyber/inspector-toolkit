@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const TARGETS=['busTimes','utrack','ticketFinder','journeyPlanner','driverKnowledge','michaelServiceTimes','reportsChecks','driversHandbook'];
+const TARGETS=['busTimes','serviceTimetables','utrack','ticketFinder','journeyPlanner','driverKnowledge','michaelServiceTimes','reportsChecks','driversHandbook'];
 const SERVICE_UPDATES_URL='https://www.stagecoachbus.com/regional-service-updates/east-scotland/glenrothes-leven-and-kirkcaldy';
 const BUS_STATIONS=[
   ['Glasgow Buchanan','https://bustimes.org/stops/60903826','🏙️'],
