@@ -52,7 +52,7 @@ function matchJourney(detail,vehicle,code,now,date){
   const expected=departureTime(t.expected_departure_time||t.expected_arrival_time,date);
   const when=Number.isFinite(expected)?expected:scheduled;
   if(!Number.isFinite(when)||when<now-30000||when>now+90*60000)continue;
-  out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when});
+  out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,journeyId:String(vehicle.journey_id||detail.id||'')});
  }
  return out;
 }
@@ -104,6 +104,7 @@ function init(){
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
  style.textContent+='#csNextBusTools{margin:6px 0 8px!important;padding:0!important;border:0!important;background:transparent!important;gap:4px!important}#csNextBusTools #csNextBusBtn{min-height:44px!important;font-size:13px!important;padding:6px 10px!important;margin:0!important;line-height:1.15}#csNextBusStatus[hidden],#csNextBusChoices:empty{display:none!important}#csNextBusTools .csCompactStop{min-height:38px;font-size:13px;text-align:left;padding:6px 9px;line-height:1.25}#csNextBusChoices{gap:4px}#checksheet:has(#toggleCheckEntryBtn[aria-expanded="false"]) .csStopSearchWrap{display:none!important}';
+ style.textContent+='#csNextBusTools .csDepartureTable th:first-child{width:19%}#csNextBusTools .csDepartureTable th:nth-child(2){width:55%}#csNextBusTools .csDepartureTable th:nth-child(3){width:26%}#csNextBusTools .csDepartureTable tr{cursor:default}#csNextBusTools .csDepartureService{font-size:17px;color:#eea83e;display:block;text-align:center}#csNextBusTools .csDepartureTable td{border-bottom:0}#csNextBusTools .csBusActionRow td{padding:0 6px 7px;border-bottom:1px solid #31536d}#csNextBusTools .csBusRowActions{display:grid;grid-template-columns:1fr 1fr;gap:6px}#csNextBusTools .csBusRowActions button{min-height:44px;font-size:12px;padding:5px 4px;line-height:1.2}#csNextBusTools .csBusFill{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools .csBusFill[aria-pressed="true"]{background:#235442;color:white;border-color:#7bd9a4}#csNextBusTools .csBusActionRow.csDepartureSelected td{box-shadow:none}';
  if(!$('csNextBusCss'))document.head.appendChild(style);
  const status=t=>{const el=$('csNextBusStatus');el.textContent=t;el.hidden=!t;};
  const choices=$('csNextBusChoices');
@@ -114,18 +115,24 @@ function init(){
  function reset(){revision++;choices.replaceChildren();status('');expanded(false);}
  function button(label,fn){const b=document.createElement('button');b.type='button';b.className='csCompactStop';b.textContent=label;b.onclick=fn;choices.appendChild(b);}
  function use(row,name,code,coords){
-  if(!name){status('Stop name unavailable.');return;}
-  if(!document.getElementById('checksheet')?.classList.contains('active')||box.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return;}
+  if(!name){status('Stop name unavailable.');return false;}
+  if(!document.getElementById('checksheet')?.classList.contains('active')||box.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return false;}
   apply(row,name,code,coords);
   const toggle=$('toggleCheckEntryBtn');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();
-  status('Added '+row.service+(row.fleet?' · '+row.fleet:' · Enter fleet manually'));
+  status('Added '+row.service+(row.fleet?' · '+row.fleet:' · Enter fleet manually'));return true;
  }
- function openStop(code){
-  const map=$('csLiveMap');if(!map)return;
-  const body=map.querySelector('.csMapBody');if(!body)return;
+ function openBusTimes(url,title){
+  const map=$('csLiveMap'),body=map?.querySelector('.csMapBody');
+  if(!map||!body){window.open(url,'_blank','noopener,noreferrer');return;}
   let frame=body.querySelector('iframe');
-  if(!frame){frame=document.createElement('iframe');frame.title='BusTimes stop departures';frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');frame.setAttribute('allow','geolocation');body.prepend(frame);}
-  frame.src='https://bustimes.org/stops/'+encodeURIComponent(code);map.open=true;
+  if(!frame){frame=document.createElement('iframe');frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');frame.setAttribute('allow','geolocation');body.prepend(frame);}
+  frame.title=title;frame.src=url;const fallback=body.querySelector('.csMapFallback');if(fallback)fallback.href=url;
+  map.open=true;requestAnimationFrame(()=>map.scrollIntoView({block:'start',behavior:'auto'}));
+ }
+ function openStop(code){openBusTimes('https://bustimes.org/stops/'+encodeURIComponent(code),'BusTimes stop departures');}
+ function trackBus(row){
+  if(!/^\d+$/.test(row.journeyId)){status('Tracking unavailable for this bus.');return;}
+  openBusTimes('https://bustimes.org/map#journey='+encodeURIComponent(row.journeyId),'BusTimes live journey — '+(row.fleet||row.service));
  }
  function renderBoard(data,code){
   choices.replaceChildren();
@@ -140,18 +147,23 @@ function init(){
   }
   const scroll=document.createElement('div');scroll.className='csDepartureScroll';
   const table=document.createElement('table');table.className='csDepartureTable';
-  table.innerHTML='<thead><tr><th scope="col">Service</th><th scope="col">Destination / Fleet</th><th scope="col">Scheduled</th><th scope="col">Expected</th></tr></thead>';
+  table.innerHTML='<thead><tr><th scope="col">Service</th><th scope="col">Destination / Fleet</th><th scope="col">Scheduled</th></tr></thead>';
   const tbody=document.createElement('tbody');table.appendChild(tbody);
   for(const row of data.rows){
    const tr=document.createElement('tr');const service=document.createElement('td');
-   const pick=document.createElement('button');pick.type='button';pick.className='csDeparturePick';pick.textContent=row.service;
-   pick.setAttribute('aria-label','Select service '+row.service+' to '+row.destination+' fleet '+(row.fleet||'not listed')+' at '+(row.expected||row.scheduled||'unknown time'));
-   service.appendChild(pick);tr.appendChild(service);
+   const badge=document.createElement('strong');badge.className='csDepartureService';badge.textContent=row.service;
+   service.appendChild(badge);tr.appendChild(service);
    const destination=document.createElement('td');const name=document.createElement('strong');name.textContent=row.destination;destination.appendChild(name);
    const fleet=document.createElement('small');fleet.textContent=row.fleet?'Fleet '+row.fleet:'Fleet not listed';destination.appendChild(fleet);tr.appendChild(destination);
-   for(const time of [row.scheduled,row.expected]){const td=document.createElement('td');td.textContent=time||'—';tr.appendChild(td);}
-   const choose=()=>{use(row,data.name,code,data.coords);tbody.querySelectorAll('tr').forEach(x=>{x.classList.remove('csDepartureSelected');x.querySelector('button')?.setAttribute('aria-pressed','false');});tr.classList.add('csDepartureSelected');pick.setAttribute('aria-pressed','true');};
-   pick.setAttribute('aria-pressed','false');pick.onclick=e=>{e.stopPropagation();choose();};tr.onclick=choose;tbody.appendChild(tr);
+   const time=document.createElement('td');time.textContent=row.scheduled||'—';tr.appendChild(time);
+   const actionRow=document.createElement('tr');actionRow.className='csBusActionRow';
+   const actionCell=document.createElement('td');actionCell.colSpan=3;
+   const buttons=document.createElement('div');buttons.className='csBusRowActions';
+   const fill=document.createElement('button');fill.type='button';fill.className='csBusFill';fill.textContent='Auto-fill sheet';fill.setAttribute('aria-pressed','false');
+   fill.setAttribute('aria-label','Auto-fill service '+row.service+' to '+row.destination+' fleet '+(row.fleet||'not listed'));
+   fill.onclick=()=>{if(!use(row,data.name,code,data.coords))return;tbody.querySelectorAll('tr').forEach(x=>x.classList.remove('csDepartureSelected'));tbody.querySelectorAll('.csBusFill').forEach(x=>x.setAttribute('aria-pressed','false'));tr.classList.add('csDepartureSelected');actionRow.classList.add('csDepartureSelected');fill.setAttribute('aria-pressed','true');};
+   const track=document.createElement('button');track.type='button';track.className='csBusTrack';track.textContent='Track bus ↗';track.disabled=!/^\d+$/.test(row.journeyId);track.setAttribute('aria-label','Track service '+row.service+' fleet '+(row.fleet||'not listed')+' on BusTimes map');track.onclick=()=>trackBus(row);
+   buttons.append(fill,track);actionCell.appendChild(buttons);actionRow.appendChild(actionCell);tbody.append(tr,actionRow);
   }
   scroll.appendChild(table);choices.appendChild(scroll);
  }
