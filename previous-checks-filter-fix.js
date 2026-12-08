@@ -17,6 +17,14 @@ function otherWorkRows(){
  if(!Array.isArray(source))return[];
  return source.filter(r=>Array.isArray(r)&&r.length>=6&&String(r[0]||'').trim().toLowerCase()!=='date'&&r.some(v=>String(v??'').trim()));
 }
+function savedTiming(v){
+ if(typeof v==='number'&&v>=0&&v<1){const n=Math.round(v*1440)%1440;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+ const raw=String(v??'').trim();if(!raw)return '';
+ const m=raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+ if(m&&+m[1]<24&&+m[2]<60)return m[1].padStart(2,'0')+':'+m[2];
+ const f=typeof formatTimeValue==='function'?formatTimeValue(v):raw;
+ return /^\d{2}:\d{2}$/.test(f)?f:'';
+}
 function checkTime(value){
  const m=String(value??'').trim().match(/^(\d{1,2}):(\d{2})/);
  return m&&Number(m[1])<24&&Number(m[2])<60?Number(m[1])*60+Number(m[2]):-1;
@@ -133,11 +141,12 @@ function renderFixedChecks(){
    return '<div class="compactCheck pcfOtherWork" data-pcf-key="'+safe(key)+'"><div class="compactTop" role="button" tabindex="0" aria-expanded="'+aria+'" aria-controls="pcf'+i+'" data-toggle="pcf'+i+'"><div class="compactMain">'+safe(date)+' '+safe(from)+'–'+safe(until)+' | OTHER WORK</div><div class="compactSub">'+safe(r[2]||'Inspector not recorded')+' • '+safe(snippet||'No description')+'</div></div><div class="compactDetails'+openClass+'" id="pcf'+i+'">'+details+'</div></div>';
   }
   const timeOn=typeof formatTimeValue==='function'?formatTimeValue(r[7]):r[7]||'-';
+  const scheduled=r[21]!==undefined&&r[21]!==null&&r[21]!==''?savedTiming(r[21]):'';
   const ref=r[15]||'';
   const status=typeof statusMark==='function'?statusMark(r):(r[13]||'OK');
   const cls=typeof statusClass==='function'?statusClass(r):'';
   const notes=splitCheckNotes(r[14]);
-  const details=[ref?'<b>Offence Reference: '+safe(ref)+'</b>':'','Inspector: '+safe(r[2]||'-'),'Depot: '+safe(r[3]||'-'),'Driver: '+safe(r[4]||'-'),'Service: '+safe(r[5]||'-'),'Fleet: '+safe(r[6]||'-'),'Time boarded: '+safe(timeOn),'Journey: '+safe((r[8]||'-')+' to '+(r[9]||'-')),'NSA: '+safe(r[10]||'-')+(r[10]==='No'?' - '+safe(r[11]||'-')+' - '+safe(r[12]||'-'):''),(r[20]?'Service Reliability / Issues: '+safe(r[20]):''),'Driver Report: '+safe(r[13]||'-'),(notes.driver?safe(notes.driver):'')].filter(Boolean);
+  const details=[ref?'<b>Offence Reference: '+safe(ref)+'</b>':'','Inspector: '+safe(r[2]||'-'),'Depot: '+safe(r[3]||'-'),'Driver: '+safe(r[4]||'-'),'Service: '+safe(r[5]||'-'),'Fleet: '+safe(r[6]||'-'),'Date: '+safe(date),'Scheduled time: '+safe(scheduled||'Not recorded'),'Time boarded: '+safe(timeOn),'Journey: '+safe((r[8]||'-')+' to '+(r[9]||'-')),'NSA: '+safe(r[10]||'-')+(r[10]==='No'?' - '+safe(r[11]||'-')+' - '+safe(r[12]||'-'):''),(r[20]?'Service Reliability / Issues: '+safe(r[20]):''),'Driver Report: '+safe(r[13]||'-'),(notes.driver?safe(notes.driver):'')].filter(Boolean);
   return '<div class="compactCheck '+safe(cls)+'" data-pcf-key="'+safe(key)+'"><div class="compactTop" role="button" tabindex="0" aria-expanded="'+aria+'" aria-controls="pcf'+i+'" data-toggle="pcf'+i+'"><div class="compactMain">'+safe(date)+' '+safe(timeOn)+' | '+safe(r[5]||'-')+' | '+safe(r[6]||'-')+' | '+safe(r[4]||'-')+' | '+safe(status)+(ref?' | '+safe(ref):'')+'</div><div class="compactSub">'+safe(r[3]||'-')+' • '+safe(r[8]||'-')+' → '+safe(r[9]||'-')+' • '+safe(r[2]||'-')+'</div></div><div class="compactDetails'+openClass+'" id="pcf'+i+'" data-vehicle-notes="'+safe(notes.vehicle)+'">'+details.join('<br>')+'</div></div>';
  }).join('')||'No checks or other work for this view.';
  markButtons();
