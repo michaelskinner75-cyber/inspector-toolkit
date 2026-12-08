@@ -53,12 +53,11 @@ function decorate(){
   let stack=top.querySelector('.checkStatusStack');
   if(!stack){stack=document.createElement('span');stack.className='checkStatusStack';top.appendChild(stack);}
   let badge=stack.querySelector('.nsaBadge');
-  if(!badge){badge=document.createElement('span');badge.className='nsaBadge';stack.appendChild(badge);}
   const state=nsaState(raw);
-  if(state==='tc'){badge.className='nsaBadge nsaNA';badge.textContent='NSA TC';}
-  else if(state==='na'){badge.className='nsaBadge nsaNA';badge.textContent='NSA N/A';}
-  else if(state==='bad'){badge.className='nsaBadge nsaBad';badge.textContent='NSA NOT WORKING';}
-  else{badge.className='nsaBadge nsaGood';badge.textContent='NSA WORKING';}
+  if(state==='bad'){
+   if(!badge){badge=document.createElement('span');stack.insertBefore(badge,stack.firstChild);}
+   badge.className='nsaBadge nsaBad';badge.textContent='NSA NOT WORKING';
+  }else if(badge)badge.remove();
   const vehicleData=extractVehicle((details?.dataset.vehicleNotes||'')+'\n'+raw);
   const hasVehicleNotes=Boolean(vehicleData.issue||vehicleData.comments);
   let vehicle=stack.querySelector('.vehicleNotesBadge');
@@ -71,6 +70,7 @@ function decorate(){
    if(!reliability){reliability=document.createElement('span');reliability.className='reliabilityIssueBadge';stack.appendChild(reliability);}
    reliability.textContent='RELIABILITY ISSUE';
   }else if(reliability)reliability.remove();
+  if(!stack.children.length)stack.remove();
   if(details){
    let block=details.querySelector('.vehicleDetailBlock');
    if(hasVehicleNotes){
