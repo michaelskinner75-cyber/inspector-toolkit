@@ -13,7 +13,7 @@ function inject(){
  if(!d.getElementById('checksheetLogStatusScript')){
   var b=d.createElement('script');
   b.id='checksheetLogStatusScript';
-  b.src='checksheet-log-status.js?v=20261112-reliability-badge-1';
+  b.src='checksheet-log-status.js?v=20261208-reliability-pdf-22';
   d.body.appendChild(b);
  }
 }
