@@ -144,7 +144,22 @@ async function locate(showModal,force=false){currentStops=[];const list=$('nearb
    gpsFound?'GPS position found, but the live bus stop service is unavailable. Try again or use your current location instead.':
    'Unable to find your location or load stops. Check location permissions and connection, or enter the boarding point manually.');
 }}
-function placeJourneyFields(){consolidateBoarding();const journey=[...document.querySelectorAll('#checksheet .formSection')].find(x=>x.querySelector('.formSectionTitle.journey'));const grid=journey?.querySelector('.sectionGrid');if(!grid)return false;const boardingWrap=$('findNearbyStopBtn')?.closest('.boardingStopWrap');const destination=$('csDestinationChoice')?.closest('.destinationChoiceWrap')||$('csDestination');if(boardingWrap&&boardingWrap.parentElement!==grid)grid.appendChild(boardingWrap);if(destination){destination.classList.add('full');grid.appendChild(destination);}return true;}
+function placeJourneyFields(){
+ consolidateBoarding();
+ const journey=[...document.querySelectorAll('#checksheet .formSection')].find(x=>x.querySelector('.formSectionTitle.journey'));
+ const grid=journey?.querySelector('.sectionGrid');if(!grid)return false;
+ const boardingWrap=$('findNearbyStopBtn')?.closest('.boardingStopWrap');
+ const destination=$('csDestinationChoice')?.closest('.destinationChoiceWrap')||$('csDestination');
+ if(boardingWrap&&boardingWrap.parentElement!==grid)grid.appendChild(boardingWrap);
+ if(destination){
+  destination.classList.add('full');
+  if(grid.id==='csUnifiedJourneyGrid'){
+   const timing=$('csTimingPair')||$('csBoardedTimeBlock');
+   if(timing&&timing.parentElement===grid&&destination.nextElementSibling!==timing)grid.insertBefore(destination,timing);
+  }else grid.appendChild(destination);
+ }
+ return true;
+}
 function consolidateBoarding(){
  const input=$('csBoarding'),wrap=$('findNearbyStopBtn')?.closest('.boardingStopWrap');
  if(!input||!wrap)return;
