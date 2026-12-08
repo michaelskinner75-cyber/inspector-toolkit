@@ -111,7 +111,7 @@ async function lookup(code){
   const group=await Promise.allSettled(unique.slice(i,i+4).map(async v=>matchJourney(await json('/api/vehiclejourneys/'+encodeURIComponent(v.journey_id)+'/details/'),v,code,now,date)));
   for(const r of group)if(r.status==='fulfilled')rows.push(...r.value);
  }
- rows.sort((a,b)=>a.when-b.when);
+ rows.sort((a,b)=>(a.scheduled||a.expected).localeCompare(b.scheduled||b.expected)||a.when-b.when);
  if(!rows.length)throw Error('No approaching tracked buses with a confirmed stop call');
  return {name,rows,coords:[lon,lat],source:'BusTimes live tracked journeys'};
 }
@@ -140,16 +140,17 @@ function init(){
  box.dataset.bound='1';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csNextBusManual summary{min-height:30px;padding:0;font-size:12px;color:#c5d2dc}#csNextBusManual:not([open]){margin:0}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
+ style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
  if(!$('csNextBusCss'))document.head.appendChild(style);
  const status=t=>{$('csNextBusStatus').textContent=t;};
  const choices=$('csNextBusChoices');
- status('Select the exact stop shown on BusTimes, then confirm a matching departure.');
- let busy=false,chosen=null,revision=0;
+ status('Find a nearby stop to view its selectable departures.');
+ let busy=false,chosen=null,revision=0,board=null;
  function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;choices.appendChild(b);}
  function use(row,name,code,coords){
   if(!name){status('Stop name missing. Choose a boarding stop or paste its heading first.');return;}
   if(!document.getElementById('checksheet')?.classList.contains('active')||box.classList.contains('inspectionModeHidden')){status('Open Inspection before applying a bus.');return;}
-  apply(row,name,code,coords);choices.replaceChildren();$('csNextBusManual').open=false;
+  apply(row,name,code,coords);$('csNextBusManual').open=false;
   status('Added '+row.service+' to '+row.destination+(row.fleet?' · Fleet '+row.fleet:' · Fleet not listed; enter manually')+' · '+name+'. Check before saving.');
  }
  function openStop(code){
@@ -159,24 +160,44 @@ function init(){
   if(!frame){frame=document.createElement('iframe');frame.title='BusTimes stop departures';frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');frame.setAttribute('allow','geolocation');body.prepend(frame);}
   frame.src='https://bustimes.org/stops/'+encodeURIComponent(code);map.open=true;
  }
- function review(row,name,code,coords){
-  choices.replaceChildren();
-  const info=document.createElement('div');info.style.cssText='padding:10px;border:1px solid #eea83e;border-radius:9px;white-space:pre-line';
-  info.textContent=['Stop: '+name+(code?' ('+code+')':''),'Service: '+row.service,'Destination: '+row.destination,'Fleet: '+(row.fleet||'Not listed — enter manually'),'Scheduled: '+(row.scheduled||'—')+' / Expected: '+(row.expected||'—')].join('\n');
-  choices.appendChild(info);
-  status('Compare these four details with the BusTimes departure before applying.');
-  button('CONFIRM AND FILL CHECK SHEET',()=>use(row,name,code,coords));
-  button('CANCEL / SELECT AGAIN',()=>{choices.replaceChildren();status('No inspection fields changed. Select the correct stop or paste the departure.');});
+ function renderBoard(data,code){
+  board={data,code};choices.replaceChildren();
+  const header=document.createElement('div');header.className='csDepartureHeader';
+  const title=document.createElement('strong');title.textContent=data.name;header.appendChild(title);
+  const meta=document.createElement('div');meta.className='csDepartureMeta';meta.textContent=(code?'Stop '+code+' · ':'')+data.source+(data.updated?' · Loaded '+data.updated:'');header.appendChild(meta);
+  choices.appendChild(header);
+  const actions=document.createElement('div');actions.className='csDepartureActions';choices.appendChild(actions);
+  if(code){
+   const refresh=document.createElement('button');refresh.type='button';refresh.textContent='↻ Refresh live buses';refresh.onclick=()=>show(code,data.name);actions.appendChild(refresh);
+   const link=document.createElement('button');link.type='button';link.textContent='View BusTimes stop';link.onclick=()=>openStop(code);actions.appendChild(link);
+  }
+  const legend=document.createElement('div');legend.className='csDepartureMeta';legend.textContent='Tap any departure to fill the inspection. No inspection is saved automatically.';choices.appendChild(legend);
+  const scroll=document.createElement('div');scroll.className='csDepartureScroll';
+  const table=document.createElement('table');table.className='csDepartureTable';
+  table.innerHTML='<thead><tr><th scope="col">Service</th><th scope="col">Destination / Fleet</th><th scope="col">Scheduled</th><th scope="col">Expected</th></tr></thead>';
+  const tbody=document.createElement('tbody');table.appendChild(tbody);
+  for(const row of data.rows){
+   const tr=document.createElement('tr');const service=document.createElement('td');
+   const pick=document.createElement('button');pick.type='button';pick.className='csDeparturePick';pick.textContent=row.service;
+   pick.setAttribute('aria-label','Select service '+row.service+' to '+row.destination+' fleet '+(row.fleet||'not listed')+' at '+(row.expected||row.scheduled||'unknown time'));
+   service.appendChild(pick);tr.appendChild(service);
+   const destination=document.createElement('td');const name=document.createElement('strong');name.textContent=row.destination;destination.appendChild(name);
+   const fleet=document.createElement('small');fleet.textContent=row.fleet?'Fleet '+row.fleet:'Fleet not listed';destination.appendChild(fleet);tr.appendChild(destination);
+   for(const time of [row.scheduled,row.expected]){const td=document.createElement('td');td.textContent=time||'—';tr.appendChild(td);}
+   const choose=()=>{use(row,data.name,code,data.coords);tbody.querySelectorAll('tr').forEach(x=>{x.classList.remove('csDepartureSelected');x.querySelector('button')?.setAttribute('aria-pressed','false');});tr.classList.add('csDepartureSelected');pick.setAttribute('aria-pressed','true');};
+   pick.setAttribute('aria-pressed','false');pick.onclick=e=>{e.stopPropagation();choose();};tr.onclick=choose;tbody.appendChild(tr);
+  }
+  scroll.appendChild(table);choices.appendChild(scroll);
  }
  async function show(code,name){
   if(busy)return;busy=true;const token=++revision;choices.replaceChildren();$('csNextBusBtn').disabled=true;
-  $('csNextBusStopCode').value=code;openStop(code);status('Looking up tracked departures for stop '+code+'…');
+  $('csNextBusStopCode').value=code;status('Looking up tracked departures for stop '+code+'…');
   try{
    const data=await lookup(code);if(token!==revision)return;
    const stopName=data.name||name;
    chosen={code,name:stopName,coords:data.coords};if(!stopName)throw Error('Stop name unavailable.');
-   status('Selected: '+stopName+' ('+code+'). Compare candidates with the stop table above. These are tracked journeys, not the official departure table order.');
-   for(const r of data.rows.slice(0,8))button(r.service+' · '+r.destination+' · '+(r.fleet||'No fleet')+' · '+(r.expected||r.scheduled),()=>review(r,stopName,code,data.coords));
+   status('Select a bus from the list. Live tracked journeys only; some scheduled buses may be missing.');
+   renderBoard({...data,name:stopName,updated:currentDateTime().time},code);$('csNextBusManual').open=false;
   }catch(e){if(token!==revision)return;status((e?.message||'Live lookup unavailable')+'. Copy the actual departure row from the BusTimes stop page and paste it below.');$('csNextBusManual').open=true;chosen={code,name};}
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
@@ -207,9 +228,9 @@ function init(){
   const heading=first&&!routeOK(first)&&!first.includes('|')&&!/\t|\d{1,2}:\d{2}|^To\b|^#/.test(first)?first:'';
   const name=parsed.name||heading||chosen?.name||'';
   if(!name){status('Enter the boarding stop in the inspection or copy the stop heading as well.');return;}
-  const code=stopCode(text)||chosen?.code||'';review(row,name,code,chosen?.code===code?chosen.coords:null);
+  const code=stopCode(text)||chosen?.code||'';status('Copied BusTimes departures — select the bus you want. Times are as copied, not live.');renderBoard({name,rows:parsed.rows,coords:chosen?.code===code?chosen.coords:null,source:'Copied departure table'},code);$('csNextBusManual').open=false;
  };
- document.addEventListener('click',e=>{if(e.target.closest('#clearCheckFormBtn,#saveCheckSheetBtn,[data-open="home"],[data-check-type]')){revision++;choices.replaceChildren();chosen=null;status('Select the exact stop shown on BusTimes, then confirm a matching departure.');$('csNextBusPaste').value='';$('csNextBusStopCode').value='';$('csNextBusManual').open=false;}});
+ document.addEventListener('click',e=>{if(e.target.closest('#clearCheckFormBtn,#saveCheckSheetBtn,[data-open="home"],[data-check-type]')){revision++;choices.replaceChildren();chosen=null;board=null;status('Select the exact stop shown on BusTimes, then confirm a matching departure.');$('csNextBusPaste').value='';$('csNextBusStopCode').value='';$('csNextBusManual').open=false;}});
  return true;
 }
 if(!init()){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else {let n=0;const timer=setInterval(()=>{if(init()||++n>120)clearInterval(timer);},250);}}
