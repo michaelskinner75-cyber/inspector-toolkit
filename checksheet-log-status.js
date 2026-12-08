@@ -17,7 +17,7 @@ function extractVehicle(raw){
 }
 function hasServiceReliabilityIssue(details){
  const raw=(details&&details.textContent)||'';
- const match=raw.match(/Service Reliability\s*\/\s*Issues\s*:\s*([\s\S]*?)(?=\s*Driver Report\s*:|$)/i);
+ const match=raw.match(/Service\s*(?:\/\s*Reliability\s+Issues|Reliability\s*\/\s*Issues)\s*:\s*([\s\S]*?)(?=\s*Driver Report\s*:|$)/i);
  if(!match)return false;
  const value=match[1].trim();
  return Boolean(value&&!/^(?:none|no (?:service )?(?:reliability )?issues?(?: to record)?|n\/a|not applicable)$/i.test(value));
