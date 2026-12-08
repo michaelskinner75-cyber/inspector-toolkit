@@ -13,14 +13,14 @@
 #michaelLoginPinWrap[hidden],#michaelLoginPinError[hidden]{display:none!important}
 .michaelPinWrap{display:block;text-align:left;font-size:13px;font-weight:800;color:#dce6ed;margin:12px 0 4px}
 .michaelPinError{color:#ff9d9d;font-size:13px;font-weight:800;margin:7px 0}
-#csTimetableLinks{margin:10px 0 14px;padding:10px 12px;border:1px solid #31536d;border-radius:12px;background:#10263a;color:#fff}
-#csTimetableLinks .csTimetableTitle{font-size:14px;font-weight:800;margin-bottom:8px}
-#csTimetableLinks .csTimetableGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#csTimetableLinks a{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:44px;box-sizing:border-box;padding:8px 10px;border:1px solid #416783;border-radius:9px;background:#17324b;color:#fff;text-decoration:none;font-weight:800;font-size:14px;line-height:1.25}
-#csTimetableLinks a:focus-visible{outline:2px solid #eea83e;outline-offset:2px}
-#csTimetableLinks .csTimetableHint{font-size:12px;color:#c5d2dc;margin-top:7px}
-@media(max-width:340px){#csTimetableLinks .csTimetableGrid{grid-template-columns:1fr}}
-@media print{#csTimetableLinks{display:none!important}}
+#oltTimetableLinks{margin:10px 0 14px;padding:10px 12px;border:1px solid #31536d;border-radius:12px;background:#10263a;color:#fff}
+#oltTimetableLinks .csTimetableTitle{font-size:14px;font-weight:800;margin-bottom:8px}
+#oltTimetableLinks .csTimetableGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#oltTimetableLinks a{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:44px;box-sizing:border-box;padding:8px 10px;border:1px solid #416783;border-radius:9px;background:#17324b;color:#fff;text-decoration:none;font-weight:800;font-size:14px;line-height:1.25}
+#oltTimetableLinks a:focus-visible{outline:2px solid #eea83e;outline-offset:2px}
+#oltTimetableLinks .csTimetableHint{font-size:12px;color:#c5d2dc;margin-top:7px}
+@media(max-width:340px){#oltTimetableLinks .csTimetableGrid{grid-template-columns:1fr}}
+@media print{#oltTimetableLinks{display:none!important}}
 @media print{#csNextBusTools{display:none!important}}
 </style>
 </head>
@@ -71,6 +71,7 @@
         <button data-open="earlyRunning">Early Running</button>
         <button data-open="database">Driver & Fleet Database</button>
         <button data-open="busTimes">BusTimes</button>
+        <button type="button" data-open="serviceTimetables">Service List / Timetables</button>
         <button data-open="utrack">UTrack Trips</button>
         <button data-open="ticketFinder">Ticket Finder</button>
         <button data-open="journeyPlanner">Plan a Journey</button>
@@ -91,14 +92,6 @@
           <button type="button" class="btn" id="csNextBusPasteBtn">Show copied departures</button>
         </details>
       </div>
-      <nav id="csTimetableLinks" aria-label="Service list and timetables">
-        <div class="csTimetableTitle">Service List / Timetables</div>
-        <div class="csTimetableGrid">
-          <a href="https://bustimes.org/operators/stagecoach-east-scotland" target="_blank" rel="noopener noreferrer">East Scotland <span aria-hidden="true">↗</span></a>
-          <a href="https://bustimes.org/operators/stagecoach-west-scotland" target="_blank" rel="noopener noreferrer">West Scotland <span aria-hidden="true">↗</span></a>
-        </div>
-        <div class="csTimetableHint">All services, stops and timetables on BusTimes. Opens in a new tab.</div>
-      </nav>
       <div class="grid">
         <input class="field" id="csDate" type="date">
         <input class="field" id="csDepot" placeholder="Depot">
@@ -206,6 +199,17 @@
       <textarea class="field" id="erNotes" placeholder="Notes"></textarea><button class="btn" id="saveEarlyBtn">SAVE EARLY RUNNING</button><div class="log" id="earlyRunningList"></div>
     </section>
     <section id="database" class="section"><button class="backBtn" data-open="home">← Back</button><h2>Driver & Fleet Database</h2><div class="grid2"><input class="field" id="driverSearch" placeholder="Search driver"><input class="field" id="fleetSearch" placeholder="Search fleet"></div><button class="btn refreshCloud">REFRESH CLOUD</button><div class="panel"><h3>Drivers</h3><div id="driverDbList"></div></div><div class="panel"><h3>Fleet</h3><div id="fleetDbList"></div></div></section>
+    <section id="serviceTimetables" class="section">
+      <button type="button" class="backBtn" data-open="otherLinksTools">← Back</button>
+      <h2>Service List / Timetables</h2>
+      <nav id="oltTimetableLinks" aria-label="Service list and timetables">
+        <div class="csTimetableGrid">
+          <a href="https://bustimes.org/operators/stagecoach-east-scotland" target="_blank" rel="noopener noreferrer">East Scotland <span aria-hidden="true">↗</span></a>
+          <a href="https://bustimes.org/operators/stagecoach-west-scotland" target="_blank" rel="noopener noreferrer">West Scotland <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="csTimetableHint">All services, stops and timetables on BusTimes. Opens in a new tab.</div>
+      </nav>
+    </section>
     <section id="busTimes" class="section"><button class="backBtn" data-open="home">← Back</button><h2>BusTimes</h2><a class="openLink" href="https://bustimes.org/operators/stagecoach-east-scotland" target="_blank">Open BusTimes</a><iframe class="serviceFrame" src="https://bustimes.org/operators/stagecoach-east-scotland"></iframe></section>
     <section id="utrack" class="section"><button class="backBtn" data-open="home">← Back</button><h2>UTrack Trips</h2><a class="openLink" href="https://stagecoach.origin.utrack.com/data/trips/by-operator/ESAH/2026-05-12" target="_blank">Open UTrack</a><iframe class="serviceFrame" src="https://stagecoach.origin.utrack.com/data/trips/by-operator/ESAH/2026-05-12"></iframe></section>
     <section id="ticketFinder" class="section"><button class="backBtn" data-open="home">← Back</button><h2>Ticket Finder</h2><a class="openLink" href="https://www.stagecoachbus.com/tickets" target="_blank">Open Ticket Finder in New Tab</a><iframe class="serviceFrame" src="https://www.stagecoachbus.com/tickets"></iframe><p class="small">If this does not load inside the toolkit, use the orange button above.</p></section>
