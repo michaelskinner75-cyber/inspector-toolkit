@@ -98,6 +98,7 @@
       <h2>Inspector Check Sheet</h2>
       <div id="csNextBusTools" aria-label="BusTimes automatic inspection entry" style="margin:6px 0 8px">
         <button type="button" id="csNextBusBtn" class="btn" aria-expanded="false" aria-controls="csNextBusChoices" style="display:block;width:100%;min-height:44px;background:#eea83e;color:#07131e;border:1px solid #eea83e;font-weight:800;font-size:13px;padding:6px 10px;border-radius:9px;margin:0" onclick="document.getElementById('csNextBusStatus').hidden=false;document.getElementById('csNextBusStatus').textContent='Refresh the Hub.'">Nearby buses / Auto-fill</button>
+        <span id="csNextBusBuild" style="display:block;text-align:right;font-size:10px;color:#a9bfd0">Bus tools loading…</span>
         <div id="csNextBusStatus" class="small" role="status" aria-live="polite" hidden></div>
         <div id="csNextBusChoices"></div>
       </div>
@@ -232,7 +233,9 @@
 <script src="checksheet-depot-options.js?v=20261030-depots-verified-2"></script>
 <script src="ticket-card-scanner.js?v=20261111-2"></script>
 <script src="shared-inspector-chat.js?v=20261130-chat-2"></script>
-<script src="checksheet-next-bus.js?v=20261208-track-bus-11"></script>
+<script>
+(function(){const s=document.createElement('script');s.src='checksheet-next-bus.js?v=20261208-track-bus-12&reload='+Date.now();s.onerror=()=>{const b=document.getElementById('csNextBusBuild');if(b)b.textContent='Bus tools failed to load';};document.body.appendChild(s);})();
+</script>
 <script src="home-quick-tools.js?v=20261208-compact-home-7"></script>
 </body>
 </html>
