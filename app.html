@@ -22,6 +22,15 @@
 @media(max-width:340px){#oltTimetableLinks .csTimetableGrid{grid-template-columns:1fr}}
 @media print{#oltTimetableLinks{display:none!important}}
 @media print{#csNextBusTools{display:none!important}}
+#homeQuickTools{display:flex;gap:6px;margin:10px 0;align-items:stretch}
+#homeQuickTools>button,#homeQuickTools>#icTile{flex:1 1 0;min-width:0;width:auto!important;margin:0!important;min-height:44px;padding:8px 4px!important;box-sizing:border-box;border:1px solid #52738b;border-radius:9px;background:#18334b;color:#fff;font-weight:800;font-size:12px!important;line-height:1.25;text-align:center;overflow-wrap:anywhere;cursor:pointer}
+#homeQuickTools>button[hidden]{display:none!important}
+#homeQuickTools>button[aria-expanded="true"]{background:#eea83e;color:#07131e;border-color:#eea83e}
+#homeQuickTools>#icTile.icUnread{background:#ab3030;border-color:#ff9797}
+#homeQuickTools>button:focus-visible{outline:2px solid #eea83e;outline-offset:2px}
+#home #importantUpdatesBar:not(.homeQuickExpanded),#home #homeNearestStopCard:not(.homeQuickExpanded){display:none!important}
+#homeQuickPanels:empty{display:none}
+@media(min-width:600px){#homeQuickTools>button,#homeQuickTools>#icTile{font-size:14px!important}}
 </style>
 </head>
 <body>
@@ -63,6 +72,11 @@
         <div class="ledShell"><div id="homeClock" class="ledBar"></div></div>
         <div class="status" id="syncStatus">Cloud ready.</div>
       </div>
+      <div id="homeQuickTools" aria-label="Quick access tools">
+        <button type="button" id="homeQuickUpdates" aria-controls="importantUpdatesBar" aria-expanded="false" hidden>📢 Important Updates</button>
+        <button type="button" id="homeQuickStops" aria-controls="homeNearestStopCard" aria-expanded="false" hidden>🚌 Closest Bus Stop</button>
+      </div>
+      <div id="homeQuickPanels"></div>
       <div class="nav">
         <button data-open="checksheet">Inspector Check Sheet</button>
         <button data-open="ticket">Ticket Log</button>
@@ -224,5 +238,6 @@
 <script src="ticket-card-scanner.js?v=20261111-2"></script>
 <script src="shared-inspector-chat.js?v=20261130-chat-2"></script>
 <script src="checksheet-next-bus.js?v=20261208-departure-board-5"></script>
+<script src="home-quick-tools.js?v=20261208-compact-home-7"></script>
 </body>
 </html>
