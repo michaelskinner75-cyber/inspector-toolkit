@@ -97,9 +97,9 @@ function buildLayout(){
   section.querySelectorAll(':scope > .formSectionTitle,:scope > .formSection').forEach(x=>x.remove());
   const oldGrids=[...section.querySelectorAll(':scope > .grid')].filter(g=>g!==saveGrid);
 
-  const inspection=makeSection('Inspection Details','inspection');
-  inspection.grid.classList.add('inspectionRows');
   const journey=makeSection('Journey Details','journey');
+  journey.grid.classList.add('inspectionRows');
+  journey.grid.id='csUnifiedJourneyGrid';
   const vehicle=makeSection('Vehicle','vehicle');
   const reliability=makeSection('Service Reliability / Issues','reliability');
   const driver=makeSection('Driver','driver');
@@ -109,16 +109,20 @@ function buildLayout(){
   const depotOther=$('csDepotOther');
   const nsaLabel=$('csNSA')?.closest('label')||$('csNSA');
 
-  const dateBlock=labelledField($('csDate'),'Date');if(dateBlock)inspection.grid.appendChild(dateBlock);
-  const time=$('csTimeOn');if(time)time.setAttribute('aria-label','Time Checked');
-  const timeBlock=labelledField(time,'Time Checked');if(timeBlock)inspection.grid.appendChild(timeBlock);
-  const depotBlock=labelledField(depot,'Depot');if(depotBlock)inspection.grid.appendChild(depotBlock);
-  if(depotOther){const otherBlock=labelledField(depotOther,'Other Depot');if(otherBlock)inspection.grid.appendChild(otherBlock);}
-  const driverBlock=labelledField($('csDriver'),'Driver');if(driverBlock)inspection.grid.appendChild(driverBlock);
-  const fleetBlock=labelledField($('csFleet'),'Fleet Number');if(fleetBlock)inspection.grid.appendChild(fleetBlock);
-
+  const dateBlock=labelledField($('csDate'),'Date');if(dateBlock)journey.grid.appendChild(dateBlock);
+  const driverBlock=labelledField($('csDriver'),'Driver');if(driverBlock)journey.grid.appendChild(driverBlock);
+  const fleetBlock=labelledField($('csFleet'),'Fleet Number');if(fleetBlock)journey.grid.appendChild(fleetBlock);
   moveElement(serviceWrap||$('csService'),journey.grid,true);
-
+  const destination=$('csDestination');
+  const destinationWrap=$('csDestinationChoice')?.closest('.destinationChoiceWrap');
+  if(destinationWrap)moveElement(destinationWrap,journey.grid,true);
+  moveElement(destination,journey.grid,true);
+  const time=$('csTimeOn');if(time)time.setAttribute('aria-label','Time Boarded');
+  const timeBlock=labelledField(time,'Time Boarded');if(timeBlock){timeBlock.id='csBoardedTimeBlock';journey.grid.appendChild(timeBlock);}
+  const depotGroup=document.createElement('div');depotGroup.id='csJourneyDepotGroup';depotGroup.className='full';depotGroup.style.cssText='display:grid;gap:8px;min-width:0';
+  const depotBlock=labelledField(depot,'Depot');if(depotBlock)depotGroup.appendChild(depotBlock);
+  if(depotOther){const otherBlock=labelledField(depotOther,'Other Depot');if(otherBlock)depotGroup.appendChild(otherBlock);}
+  journey.grid.appendChild(depotGroup);
   const boarding=$('csBoarding');
   if(boarding){
     const wrap=document.createElement('div');wrap.className='locationWrap full';
@@ -126,7 +130,6 @@ function buildLayout(){
     const status=document.createElement('div');status.className='geoStatus';status.id='geoLocationStatus';status.textContent='';
     wrap.append(boarding,btn,status);journey.grid.appendChild(wrap);
   }
-  moveElement($('csDestination'),journey.grid,true);
 
   moveElement(nsaLabel,vehicle.grid);
   moveElement($('csNSAFault'),vehicle.grid);
@@ -154,7 +157,7 @@ function buildLayout(){
   const notes=$('csDriverReason');if(notes){notes.placeholder='Driver report reason / inspection notes';moveElement(notes,driver.grid,true);}
 
   oldGrids.forEach(g=>{if(g.isConnected&&g.children.length===0)g.remove();});
-  saveGrid.before(inspection.section,journey.section,vehicle.section,reliability.section,driver.section);
+  saveGrid.before(journey.section,vehicle.section,reliability.section,driver.section);
   section.dataset.layoutRebuilt='2';
 }
 
