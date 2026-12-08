@@ -8,9 +8,18 @@ function addStyles(){
   const style=document.createElement('style');
   style.id='checksheetPolishCss';
   style.textContent=`
-    #checksheet .checkStatusBar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 14px;padding:10px;border:1px solid #31536d;border-radius:12px;background:#10263a;font-size:12px;text-align:center}
-    #checksheet .checkStatusItem{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d8e5ef}
-    #checksheet .checkStatusItem b{display:block;color:#fff;font-size:13px;margin-top:2px}
+    #checksheet #csLiveMap{margin:10px 0 14px;border:1px solid #31536d;border-radius:12px;background:#10263a;color:#fff;min-width:0}
+    #checksheet #csLiveMap[open]{position:sticky;top:0;z-index:15;box-shadow:0 5px 14px rgba(0,0,0,.35)}
+    #checksheet #csLiveMap summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 12px;cursor:pointer;list-style:none;font-size:15px;font-weight:800}
+    #checksheet #csLiveMap summary::-webkit-details-marker{display:none}
+    #checksheet #csLiveMap summary::marker{content:""}
+    #checksheet #csLiveMap summary::after{content:'▾';color:#eea83e}
+    #checksheet #csLiveMap[open] summary::after{content:'▴'}
+    #checksheet #csLiveMap summary:focus-visible{outline:2px solid #eea83e;outline-offset:-2px}
+    #checksheet #csLiveMap .csMapBody{padding:0 8px 6px}
+    #checksheet #csLiveMap iframe{display:block;width:100%;height:34vh;height:34dvh;max-height:380px;min-height:100px;border:0;border-radius:8px;background:#fff}
+    #checksheet #csLiveMap .csMapFallback{display:block;text-align:right;color:#c5d2dc;font-size:12px;padding:5px 2px 0}
+    @media print{#checksheet #csLiveMap{display:none!important}}
     #checksheet .formSection{margin:12px 0 16px;padding:12px;border:1px solid #31536d;border-radius:13px;background:#10263a}
     #checksheet .formSectionTitle{margin:-2px 0 10px;padding:8px 12px;border-radius:9px;font-weight:800;letter-spacing:.02em;background:#17324b;color:#fff;border-left:6px solid #e8aa3d}
     #checksheet .formSectionTitle.journey{border-left-color:#4d83c4}
@@ -31,25 +40,30 @@ function addStyles(){
     #checksheet .historyHidden{display:none!important}
     #checksheet .historyPanelTitle{font-size:18px;font-weight:800;margin:12px 0 4px;color:#fff}
     #checksheet .serviceRouteText{display:none!important}
-    @media(max-width:520px){#checksheet .checkStatusBar{grid-template-columns:1fr 1fr 1fr;font-size:10px}#checksheet .sectionGrid{grid-template-columns:1fr 1fr}#checksheet .sectionGrid.inspectionRows{grid-template-columns:1fr}#checksheet .locationWrap{grid-template-columns:1fr auto}}
+    @media(max-width:520px){#checksheet .sectionGrid{grid-template-columns:1fr 1fr}#checksheet .sectionGrid.inspectionRows{grid-template-columns:1fr}#checksheet .locationWrap{grid-template-columns:1fr auto}}
   `;
   document.head.appendChild(style);
 }
 
-function addStatusBar(){
+function addLiveMap(){
   const section=$('checksheet');
-  if(!section)return;
-  let bar=$('checkStatusBar');
-  if(!bar){
-    const heading=section.querySelector('h2');
-    bar=document.createElement('div');
-    bar.id='checkStatusBar';bar.className='checkStatusBar';
-    heading.insertAdjacentElement('afterend',bar);
-  }
-  bar.innerHTML=`
-    <div class="checkStatusItem">Inspector<b id="checkStatusInspector">-</b></div>
-    <div class="checkStatusItem">Date<b id="checkStatusDate">-</b></div>
-    <div class="checkStatusItem">Status<b id="checkStatusCloud">Live</b></div>`;
+  if(!section||$('csLiveMap'))return;
+  const heading=section.querySelector('h2');
+  if(!heading)return;
+  const old=$('checkStatusBar');
+  const map=document.createElement('details');
+  map.id='csLiveMap';
+  map.innerHTML='<summary>🗺️ BusTimes Live Map</summary><div class="csMapBody"><a class="csMapFallback" href="https://bustimes.org/map" target="_blank" rel="noopener noreferrer">Map not loading? Open BusTimes in a new tab ↗</a></div>';
+  if(old)old.replaceWith(map);else heading.insertAdjacentElement('afterend',map);
+  map.addEventListener('toggle',()=>{
+    if(!map.open||map.querySelector('iframe'))return;
+    const frame=document.createElement('iframe');
+    frame.title='BusTimes live bus map';
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
+    frame.setAttribute('allow','geolocation');
+    frame.src='https://bustimes.org/map';
+    map.querySelector('.csMapBody').prepend(frame);
+  });
 }
 
 function makeSection(title,cls){
@@ -222,13 +236,6 @@ function setupHistoryToggle(){
   apply(localStorage.getItem('checkHistoryHidden')==='1');
 }
 
-function updateStatus(){
-  const inspector=$('checkStatusInspector'),date=$('checkStatusDate'),cloud=$('checkStatusCloud');
-  if(inspector)inspector.textContent=(typeof getInspector==='function'&&getInspector())||'Not logged in';
-  const dateField=$('csDate');if(date){const value=dateField&&dateField.value;date.textContent=(value&&typeof formatDateValue==='function')?formatDateValue(value):(value||'-');}
-  const sync=$('syncStatus');if(cloud){const text=(sync&&sync.textContent)||'Live';cloud.textContent=/fail|offline|error/i.test(text)?'Check connection':'Live';}
-}
-
 function ensureTimingCheckOnlyNsa(){
   const select=$('csNSA');
   if(select&&!Array.from(select.options).some(option=>option.value==='Timing Check Only')){
@@ -237,9 +244,7 @@ function ensureTimingCheckOnlyNsa(){
 }
 
 function initialise(){
-  addStyles();addStatusBar();buildLayout();ensureTimingCheckOnlyNsa();setupGeolocation();wrapSave();setupHistoryToggle();updateStatus();
-  const date=$('csDate');if(date){date.addEventListener('change',updateStatus);date.addEventListener('input',updateStatus);}
-  setInterval(updateStatus,2000);
+  addStyles();addLiveMap();buildLayout();ensureTimingCheckOnlyNsa();setupGeolocation();wrapSave();setupHistoryToggle();
 }
 
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(initialise,1100));
