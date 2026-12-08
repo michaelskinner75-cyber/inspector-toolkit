@@ -84,9 +84,9 @@
         <button type="button" id="csNextBusBtn" class="btn" style="display:block;width:100%;min-height:48px;background:#eea83e;color:#07131e;border:1px solid #eea83e;font-weight:900;border-radius:10px" onclick="document.getElementById('csNextBusStatus').textContent='Auto-fill script not loaded. Refresh the Hub.'">AUTO-FILL FROM NEXT BUS</button>
         <div id="csNextBusStatus" class="small" role="status" aria-live="polite">Loading auto-fill…</div>
         <div id="csNextBusChoices"></div>
-        <details id="csNextBusManual"><summary>Use a different stop / paste departures</summary>
-          <input id="csNextBusStopCode" type="text" class="field" placeholder="BusTimes stop code or stop link" autocomplete="off">
-          <button type="button" class="btn" id="csNextBusLookup">Look up stop</button>
+        <details id="csNextBusManual"><summary>Enter exact BusTimes stop code / paste departure</summary>
+          <input id="csNextBusStopCode" type="text" class="field" placeholder="ATCO stop code from BusTimes (e.g. 6500K0848)" autocomplete="off">
+          <button type="button" class="btn" id="csNextBusLookup">OPEN EXACT STOP &amp; LOOK UP</button>
           <textarea id="csNextBusPaste" class="field" rows="4" placeholder="Paste the stop heading and departure row copied from BusTimes"></textarea>
           <button type="button" class="btn" id="csNextBusPasteBtn">Use copied departure</button>
         </details>
@@ -219,6 +219,6 @@
 <script src="checksheet-depot-options.js?v=20261030-depots-verified-2"></script>
 <script src="ticket-card-scanner.js?v=20261111-2"></script>
 <script src="shared-inspector-chat.js?v=20261130-chat-2"></script>
-<script src="checksheet-next-bus.js?v=20261208-visible-3"></script>
+<script src="checksheet-next-bus.js?v=20261208-stop-match-4"></script>
 </body>
 </html>
