@@ -40,35 +40,51 @@ function timeLabel(ms){return Number.isFinite(ms)?new Intl.DateTimeFormat('en-GB
 function matchJourney(detail,vehicle,code,now,date){
  const trip=detail?.trip;if(!trip||!Array.isArray(trip.times))return [];
  if(detail.date&&detail.date!==date)return [];
- // A departure must be on this exact stop's itinerary and not already passed.
  const service=clean(vehicle.service?.line_name||detail.route_name||trip.service?.line_name);
  const destination=clean(detail.destination||vehicle.destination||trip.headsign);
  if(!routeOK(service)||!destination)return [];
  const fleet=fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code);
- const out=[];
- // Actual stop observations are stronger evidence than the scheduled clock.
- const observed=v=>{const t=departureTime(v,date);return Number.isFinite(t)&&t<=now+30000;};
- let progress=-1;
+ const out=[],minutes=60000;
+ const journeyId=String(vehicle.journey_id||detail.id||'');
+ const live=Array.isArray(detail.live)?detail.live.find(v=>String(v.journey_id)===journeyId):null;
+ const position=live&&Date.parse(live.datetime)>=Date.parse(vehicle.datetime||'')?live:vehicle;
+ const stamp=Date.parse(position.datetime||'');
+ // A cached journey or old GPS observation cannot establish a live arrival.
+ if(!Number.isFinite(stamp)||stamp<now-3*minutes||stamp>now+minutes)return [];
+ const observed=v=>{const t=departureTime(v,date);return Number.isFinite(t)&&t<=now+30000?t:NaN;};
+ let progress=-1,progressAt=NaN;
+ const codeOf=t=>String(t?.stop?.atco_code||'').toUpperCase();
+ const refCode=v=>String(typeof v==='string'?v:v?.atco_code||v?.stop?.atco_code||v?.stop_ref||'').toUpperCase();
+ const nextCode=refCode(position.stops?.[1]);
  for(let i=0;i<trip.times.length;i++){
-  const t=trip.times[i];
-  if(observed(t.actual_arrival_time)||observed(t.actual_departure_time))progress=i;
+  const t=trip.times[i],observations=[observed(t.actual_arrival_time),observed(t.actual_departure_time)].filter(Number.isFinite);
+  if(observations.length){progress=i;progressAt=Math.max(...observations);}
  }
  for(let i=0;i<trip.times.length;i++){
   const t=trip.times[i];
-  if(String(t.stop?.atco_code||'').toUpperCase()!==code||t.pick_up===false||t.call_condition==='notStopping'||t.call_condition==='cancelled'||observed(t.actual_departure_time)||i<progress)continue;
+  if(codeOf(t)!==code||t.pick_up===false||['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase())||Number.isFinite(observed(t.actual_departure_time))||i<progress)continue;
   const scheduled=departureTime(t.aimed_departure_time||t.aimed_arrival_time,date);
+  if(!Number.isFinite(scheduled))continue;
   const expected=departureTime(t.expected_departure_time||t.expected_arrival_time,date);
-  const hasPrediction=Number.isFinite(expected)&&expected>=now-30000;
+  const hasPrediction=Number.isFinite(expected)&&expected>=now-30000&&expected<=now+90*minutes;
+  const overdue=scheduled<now-30000;
+  // Fresh route-progress evidence, not merely a historical upstream observation.
+  const upstream=progress>=0&&progress<i&&Number.isFinite(progressAt)&&progressAt>=now-5*minutes;
+  const upstreamCoords=trip.times[progress]?.stop?.location;
+  const xy=position.coordinates;
+  const nearUpstream=upstream&&Array.isArray(xy)&&Array.isArray(upstreamCoords)&&metres(upstreamCoords[1],upstreamCoords[0],xy[1],xy[0])<=1000;
+  // A unique reported next stop is direct evidence; repeated stops are ambiguous.
+  const nextIsTarget=nextCode===code&&trip.times.filter(x=>codeOf(x)===code).length===1;
+  const approaching=nextIsTarget||nearUpstream;
+  // Never invent a delay simply because the scheduled time has passed.
+  // Keep overdue journeys only with fresh approach evidence, and require a
+  // stop-specific prediction for delays beyond 30 minutes.
+  if(overdue&&(!approaching||(!hasPrediction&&now-scheduled>30*minutes)))continue;
   const when=hasPrediction?expected:scheduled;
-  if(!Number.isFinite(when)||when>now+90*60000)continue;
-  const overdue=Number.isFinite(scheduled)&&scheduled<now-30000;
-  // If no reliable prediction/progress exists, retain recently overdue tracked
-  // journeys for review, but never present them as confirmed late arrivals.
-  if(!hasPrediction&&overdue&&progress<0&&now-scheduled>90*60000)continue;
-  const delay=hasPrediction&&Number.isFinite(scheduled)?Math.round((expected-scheduled)/60000):null;
-  const overdueMinutes=overdue?Math.max(1,Math.floor((now-scheduled)/60000)):0;
-  const lateLabel=delay!==null&&delay>0?delay+' min late (estimated)':!hasPrediction&&overdue?overdueMinutes+' min overdue · '+(progress>=0&&progress<i?'last recorded upstream':'arrival unconfirmed'):'';
-  out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,journeyId:String(vehicle.journey_id||detail.id||'')});
+  if(when>now+90*minutes)continue;
+  const delay=hasPrediction?Math.round((expected-scheduled)/minutes):null;
+  const lateLabel=delay!==null&&delay>0?delay+' min late (estimated)':overdue?'Overdue · approaching':'';
+  out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,journeyId});
  }
  return out;
 }
@@ -116,7 +132,7 @@ function init(){
  if(!box||!$('csNextBusBtn'))return false;
  if(box.dataset.bound==='1')return true;
  box.dataset.bound='1';
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v13';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v14';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
