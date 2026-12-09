@@ -2,10 +2,11 @@
 'use strict';
 const embedded=new URLSearchParams(location.search).get('embed')==='routehub'&&parent!==window;
 const el=id=>document.getElementById(id);
-let routeContext=null,lastState='',liveDrawAt=0;
+let routeContext=null,lastState='',liveDrawAt=0,cameraPending=false,startPending=false,exportMapCache=null;
 function send(type,data={}){if(embedded)parent.postMessage({type,...data},location.origin);}
+function recorderState(){return {recording:!!active&&!!recorder&&recorder.state!=='inactive',saving:!!saving,exporting:!!exporting,camera:!!stream,preparing:cameraPending||startPending||!!active&&(!recorder||recorder.state==='inactive')};}
 function report(force=false){
- const state={recording:!!active&&recorder?.state!=='inactive',saving:!!saving,exporting:!!exporting,camera:!!stream,preparing:!!active&&recorder?.state==='inactive'};
+ const state=recorderState();
  const text=JSON.stringify(state);if(force||text!==lastState){lastState=text;send('routehub-recorder-state',state);}
 }
 function validPoint(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;}
@@ -23,7 +24,7 @@ function drawMini(ctx,r,p,x,y,w,h){
  const cx=Math.floor(p.lon/D),cy=Math.floor(p.lat/D),seen=new Set();ctx.beginPath();
  for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++)for(const s of cells.get(i+','+j)||[]){if(seen.has(s))continue;seen.add(s);const a=xy(s.a),b=xy(s.b);if(Math.max(a[0],b[0])<x||Math.min(a[0],b[0])>x+w||Math.max(a[1],b[1])<y||Math.min(a[1],b[1])>y+h)continue;ctx.moveTo(...a);ctx.lineTo(...b);}
  ctx.strokeStyle='#fff';ctx.lineWidth=3*k;ctx.stroke();ctx.strokeStyle='#c1c7c6';ctx.lineWidth=.7*k;ctx.stroke();
- const lines=r?.hubRouteLines||routeContext?.lines||[];
+ const lines=r?.hubRouteLines||[];
  if(lines.length){ctx.beginPath();for(const s of routeNear(lines,p)){ctx.moveTo(...xy(s.a));ctx.lineTo(...xy(s.b));}ctx.strokeStyle='#fff';ctx.lineWidth=6*k;ctx.stroke();ctx.strokeStyle='#1667e6';ctx.lineWidth=4*k;ctx.stroke();}
  const points=r?.points||[];if(points.length){const t=p.t??Infinity;let hi=points.length-1;if(Number.isFinite(t)){let lo=0;while(lo<hi){let m=Math.ceil((lo+hi)/2);if(points[m].t<=t)lo=m;else hi=m-1;}}
  ctx.beginPath();let started=false;for(let i=Math.max(0,hi-240);i<=hi;i++){const q=points[i];if(!Number.isFinite(q.lon)||!Number.isFinite(q.lat)||q.accuracy>75){started=false;continue;}const a=xy([q.lon,q.lat]);if(started&&i>0&&q.t-points[i-1].t<15)ctx.lineTo(...a);else ctx.moveTo(...a);started=true;}ctx.strokeStyle=lines.length?'#148666':'#1667e6';ctx.lineWidth=3*k;ctx.stroke();}
@@ -45,20 +46,21 @@ function drawEditor(){
 const basePosition=onPosition;onPosition=function(p){basePosition(p);drawPreview();};
 const oldUpdate=updateEditor;updateEditor=function(force=false){oldUpdate(force);drawEditor();};
 const oldOpen=openRoute;openRoute=async function(id){await oldOpen(id);if(current?.id===id){el('showRouteMap').checked=!!current.showRouteMap;drawEditor();}};
-const oldDraw=drawOverlay;drawOverlay=function(ctx,v,t){oldDraw(ctx,v,t);if(!current?.showRouteMap)return;const p=positionAt(current,t);if(!p||p.accuracy>75)return;const w=ctx.canvas.width,h=ctx.canvas.height,mw=Math.min(w*.25,h*.38),mh=mw*.72;drawMini(ctx,current,p,w-mw-w*.025,h-mh-h*.15,mw,mh);};
+const oldDraw=drawOverlay;drawOverlay=function(ctx,v,t){oldDraw(ctx,v,t);if(!current?.showRouteMap)return;const p=positionAt(current,t);if(!p||p.accuracy>75)return;const w=ctx.canvas.width,h=ctx.canvas.height,mw=Math.min(w*.25,h*.38),mh=mw*.72,cw=Math.max(80,Math.round(mw)),ch=Math.max(60,Math.round(mh));if(!exportMapCache||exportMapCache.route!==current||exportMapCache.p!==p||exportMapCache.roads!==roads||exportMapCache.canvas.width!==cw||exportMapCache.canvas.height!==ch){const canvas=exportMapCache?.canvas||document.createElement('canvas');canvas.width=cw;canvas.height=ch;drawMini(canvas.getContext('2d'),current,p,0,0,cw,ch);exportMapCache={route:current,p,roads,canvas};}ctx.drawImage(exportMapCache.canvas,w-mw-w*.025,h-mh-h*.15,mw,mh);};
 el('recordMap').onchange=()=>{if(active){active.showRouteMap=el('recordMap').checked;checkpoint().catch(()=>{});}liveDrawAt=0;drawPreview();};
 el('showRouteMap').onchange=()=>{if(!current||exporting){el('showRouteMap').checked=!!current?.showRouteMap;return;}current.showRouteMap=el('showRouteMap').checked;put('routes',current).catch(e=>status('editStatus',e.message));drawEditor();};
+const baseCamera=el('camera').onclick;el('camera').onclick=async function(){if(cameraPending)return;cameraPending=true;report(true);try{await baseCamera.call(this);}finally{cameraPending=false;report(true);}};
 const baseStart=el('start').onclick;
-el('start').onclick=async function(){await baseStart.call(this);if(active){active.showRouteMap=el('recordMap').checked;active.hubRouteLines=routeContext?.lines||[];try{await checkpoint();}catch(e){status('captureStatus','Map metadata could not be saved: '+e.message);}}report(true);};
+el('start').onclick=async function(){if(startPending||active||saving)return;startPending=true;report(true);try{await baseStart.call(this);if(active){active.showRouteMap=el('recordMap').checked;active.hubRouteLines=routeContext?.lines||[];try{await checkpoint();}catch(e){status('captureStatus','Map metadata could not be saved: '+e.message);}}}finally{startPending=false;report(true);}};
 const baseFinish=finishRecording;finishRecording=async function(){report(true);try{return await baseFinish();}finally{el('liveRouteMap').hidden=true;report(true);}};
 const baseRelease=releaseCamera;releaseCamera=function(){baseRelease();el('liveRouteMap').hidden=true;report(true);};
 if(embedded){
- document.documentElement.classList.add('routeHubEmbedded');
+ document.documentElement.classList.add('routeHubEmbedded');window.routeHubRecorderStatus=recorderState;
  window.addEventListener('message',e=>{
   if(e.origin!==location.origin||e.source!==parent)return;const d=e.data;
   if(d?.type==='routehub-recorder-context'&&!active&&!saving&&!exporting){routeContext={lines:sanitiseRoute(d.lines)};el('service').value=String(d.service||'').slice(0,30);el('destination').value=String(d.destination||'').slice(0,160);}
   if(d?.type==='routehub-recorder-view'){if(d.visible&&stream)el('preview').play().catch(()=>{});report(true);}
-  if(d?.type==='routehub-recorder-release'&&!active&&!saving&&!exporting)releaseCamera();
+  if(d?.type==='routehub-recorder-release'&&!active&&!saving&&!exporting&&!cameraPending&&!startPending)releaseCamera();
  });
  setInterval(()=>report(),500);send('routehub-recorder-ready');report(true);
 }
