@@ -189,10 +189,10 @@ function tickAuto(){
  if(!autoEnabled)return;
  if(!validGPS()||el('capture').hidden){clearAuto();return;}
  const p=currentPoint();
- if(!areaContains(p)){fetchArea(p);if(!area||dist(p,area.center)>700){clearAuto();return;}}
+ if(!areaContains(p)){fetchArea(p);if(!area||dist(p,area.center)>700||Date.now()-area.at>900000){clearAuto();return;}}
  const found=pickStop(area?.stops||[],p,autoStop?.code);
  if(!found){clearAuto();return;}
- if(!autoStop||found.code!==autoStop.code){closeInterval();autoStop=found;autoMs=Date.now();autoItem=basicSnapshot(found,autoMs);}
+ if(!autoStop||found.code!==autoStop.code||Date.now()-autoMs>=120000){closeInterval();autoStop=found;autoMs=Date.now();autoItem=basicSnapshot(found,autoMs);}
  autoItem.distance=Math.round(found.dist);
  recordInterval();
  enrich(found,p,autoMs);
