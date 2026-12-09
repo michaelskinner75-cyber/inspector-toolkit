@@ -125,6 +125,7 @@ function render(){
  const p=$('importantUpdatesPause');if(p){p.textContent=paused?'▶ PLAY':'⏸ PAUSE';p.setAttribute('aria-pressed',String(paused));}
  if(editing)fillEditor();
 }
+window.inspectorRouteHubDiversions=()=>allowed()&&$('loginPage')?.classList.contains('hidden')?current.filter(x=>x.category==='Diversions').map(x=>({title:x.title,details:x.details})):null;
 function showDetails(id){
  if(!allowed())return;
  const item=current.find(x=>x.id===id);if(!item)return;
