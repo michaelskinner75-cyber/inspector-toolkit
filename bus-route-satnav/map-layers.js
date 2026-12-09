@@ -6,10 +6,10 @@ const stageCodes=new Set(['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS']);
 const stage=o=>!!o&&(stageCodes.has(text(o.noc||o.id||o.code||o).toUpperCase())||/\bstagecoach\b/i.test(text(o.name||o)));
 const slugOf=v=>text(v?.service?.url||v?.service?.slug||v?.slug).split('?')[0].split('/').filter(Boolean).at(-1)||'';
 const isStageSlug=s=>/(?:^|-)(?:stagecoach|scfi|ssty|scpe|ssph|scgs|stgs|stws)(?:-|$)/i.test(s);
-const state={buses:false,stops:false,checks:false,priorities:false,hazards:false,deviation:false,reliability:false,stageOnly:false,inspector:false};
+const state={buses:false,stops:false,checks:false,priorities:false,hazards:false,deviation:false,reliability:false,stageOnly:false,inspector:false,diversions:false};
 const data={buses:[],stops:[],checks:[],priorities:[],hazards:[]},jobs={},due={},errors={},hit=[],details=new Map();
-let deviationPoints=[],deviationStart=0,routeKey='',lastDeviationSample=0,selectedMarker=null,detailController=null,detailSeq=0,dialogOpen=false;
-const hazardKey='inspectorRouteHubHazardsV1';
+let deviationPoints=[],deviationStart=0,routeKey='',lastDeviationSample=0,everMatched=false,selectedMarker=null,detailController=null,detailSeq=0,dialogOpen=false;
+const hazardKey='inspectorRouteHubHazardsV1:'+text(localStorage.getItem('activeInspector')||'local').toLowerCase();
 const timeFresh=(v,t=now())=>{const x=Date.parse(v?.datetime||'');return Number.isFinite(x)&&x<=t+60000&&x>=t-180000};
 const delayOf=v=>timeFresh(v)&&typeof v.delay==='number'&&Number.isFinite(v.delay)?v.delay:null;
 function delayLabel(s){return s===null?'Delay unavailable':s<0?Math.round(-s/60)+' min early':s>0?Math.round(s/60)+' min late':'On time';}
@@ -19,17 +19,17 @@ function visible(){return active&&!choosingRoute&&!recorderVisible&&!fullBoardOp
 function need(k){return k==='buses'?(state.buses||state.reliability||state.priorities||state.inspector):k==='priorities'?(state.priorities||state.inspector):state[k];}
 function abort(k){jobs[k]?.abort();delete jobs[k];}
 function closeDetails(){detailSeq++;detailController?.abort();detailController=null;selectedMarker=null;el('layerDetails').hidden=true;el('layerDetailBody').replaceChildren();}
-function clearLayer(k){abort(k);delete due[k];delete errors[k];if(k!=='hazards')data[k]=[];if(selectedMarker?.kind===k)closeDetails();}
-function sync(){for(const k of Object.keys(state)){const e=el('layer-'+k);if(e)e.checked=state[k];}el('layerToggle').setAttribute('aria-pressed',String(Object.keys(state).some(k=>state[k]&&k!=='stageOnly')));el('inspectorPanel').hidden=!state.inspector;for(const k of ['buses','stops','checks','priorities'])if(!need(k))clearLayer(k);if(!need('buses')){details.clear();if(selectedMarker?.kind==='bus')closeDetails();}if(!state.deviation){deviationPoints=[];deviationStart=0;}renderStatus();queueDraw();tick();}
+function clearLayer(k){abort(k);delete due[k];delete errors[k];if(k!=='hazards')data[k]=[];if(selectedMarker?.kind===({buses:'bus',stops:'stop',checks:'check',hazards:'hazard'}[k]||k))closeDetails();}
+function sync(){if(!state.hazards&&selectedMarker?.kind==='hazard')closeDetails();if(!state.deviation&&selectedMarker?.kind==='deviation')closeDetails();renderDiversions();for(const k of Object.keys(state)){const e=el('layer-'+k);if(e)e.checked=state[k];}el('layerToggle').setAttribute('aria-pressed',String(Object.keys(state).some(k=>state[k]&&k!=='stageOnly')));el('inspectorPanel').hidden=!state.inspector;for(const k of ['buses','stops','checks','priorities'])if(!need(k))clearLayer(k);if(!need('buses')){details.clear();if(selectedMarker?.kind==='bus')closeDetails();}if(!state.deviation)resetDeviation();renderStatus();queueDraw();tick();}
 function bbox(p,r){const y=r/111320,x=y/Math.max(.25,Math.cos(p[1]*Math.PI/180));return new URLSearchParams({xmin:p[0]-x,xmax:p[0]+x,ymin:p[1]-y,ymax:p[1]+y});}
 async function request(path,signal){const u=new URL(path,API);if(u.origin!==API)throw Error('Invalid source');const r=await fetch(u,{signal,credentials:'omit',headers:{Accept:'application/json'},cache:'no-store'});if(!r.ok)throw Error('BusTimes '+r.status);return r.json();}
 function radius(){return Math.max(800,Math.min(5000,Math.ceil(Math.hypot(el('map').clientWidth,el('map').clientHeight)*156543.03392*Math.cos((gps?.p?.[1]||56)*Math.PI/180)/2**mapZoom)));}
-function stageVehicle(v){const d=details.get(String(v.journey_id));return d?.operator?stage(d.operator):stage(v.operator)||isStageSlug(slugOf(v));}
+function stageVehicle(v){const d=details.get(String(v.journey_id));return d?.operator?stage(d.operator):stage(v.operator||v.operator_id||v.operator_ref)||isStageSlug(slugOf(v));}
 function priority(v){const slug=slugOf(v);return slug?data.priorities.find(p=>p.slug===slug)||null:null;}
 function visibleBuses(){return data.buses.filter(v=>timeFresh(v)&&(state.stageOnly||state.inspector?stageVehicle(v):true)&&(!state.reliability||state.buses||state.priorities||state.inspector||(delayOf(v)!==null&&(delayOf(v)<-60||delayOf(v)>300))));}
 async function load(k,p,r){if(jobs[k]||!need(k))return;const controller=new AbortController();jobs[k]=controller;const signal=controller.signal,timeout=setTimeout(()=>controller.abort(),15000);
  try{let out;
- if(k==='buses'){const v=await request('/vehicles.json?'+bbox(p,r),signal);out=(Array.isArray(v)?v:[]).filter(v=>validPoint(v.coordinates)&&v.journey_id&&timeFresh(v)).sort((a,b)=>dist(p,a.coordinates)-dist(p,b.coordinates)).slice(0,100);}
+ if(k==='buses'){const v=await request('/vehicles.json?'+bbox(p,r),signal);out=(Array.isArray(v)?v:[]).filter(v=>validPoint(v.coordinates)&&v.journey_id&&timeFresh(v)).sort((a,b)=>dist(p,a.coordinates)-dist(p,b.coordinates)).slice(0,100);if(state.stageOnly||state.inspector){const unknown=out.filter(v=>!stageVehicle(v)&&!details.has(String(v.journey_id))).slice(0,8);for(let i=0;i<unknown.length;i+=4){if(signal.aborted)break;await Promise.allSettled(unknown.slice(i,i+4).map(async v=>{const id=String(v.journey_id),raw=await request('/api/vehiclejourneys/'+encodeURIComponent(id)+'/details/',signal);if(!signal.aborted)details.set(id,{raw,operator:raw.trip?.operator||raw.operator,at:now()});}));}}}
  if(k==='stops'){const v=await request('/stops.json?'+bbox(p,r),signal);out=(v.features||[]).flatMap(f=>{const code=text(f.properties?.url).match(/\/stops\/([A-Za-z0-9]+)(?:[/?#]|$)/)?.[1],point=f.geometry?.coordinates;return code&&validPoint(point)?[{code,name:text(f.properties.name)||code,p:point}]:[];}).sort((a,b)=>dist(p,a.p)-dist(p,b.p)).slice(0,300);}
  if(k==='checks'){const w=access();if(typeof w?.inspectorRouteHubChecks!=='function')throw Error('Open from Inspector Hub to load authorised checks');const result=await w.inspectorRouteHubChecks(el('layerRange').value,p,r);out=result.points||[];if(result.unmapped||result.incomplete)errors.checks='Some checks have no mapped location';}
  if(k==='priorities'){const w=access();if(typeof w?.inspectorRouteHubPriorities!=='function')throw Error('Planner is not available in this session');out=w.inspectorRouteHubPriorities();if(!Array.isArray(out))throw Error('Planner not ready or access unavailable');}
@@ -38,13 +38,14 @@ async function load(k,p,r){if(jobs[k]||!need(k))return;const controller=new Abor
  }catch(e){if(!signal.aborted&&jobs[k]===controller){errors[k]=e.message||'Unavailable';data[k]=[];}}finally{clearTimeout(timeout);if(jobs[k]===controller)delete jobs[k];renderStatus();queueDraw();}
 }
 let lastCenter=null,lastRadius=0;
-function tick(){if(!visible()||!gps||gps.accuracy>100)return;const p=gps.p,r=radius(),t=now(),moved=!lastCenter||dist(lastCenter,p)>Math.max(200,r*.3)||Math.abs(r-lastRadius)>r*.4;
+function tick(){if(!visible()||!gps||gps.accuracy>100||now()-lastFixAt>30000)return;const p=gps.p,r=radius(),t=now(),moved=!lastCenter||dist(lastCenter,p)>Math.max(200,r*.3)||Math.abs(r-lastRadius)>r*.4;
  if(moved){lastCenter=p.slice();lastRadius=r;for(const k of ['buses','stops','checks']){delete due[k];}}
  for(const [k,ms] of [['buses',20000],['stops',90000],['checks',120000],['priorities',120000]])if(need(k)&&!jobs[k]&&(!due[k]||t>=due[k])){due[k]=t+ms;load(k,p,r);}
  sampleDeviation();renderInspector();
 }
+function renderDiversions(){const box=el('diversionList');box.hidden=!state.diversions;box.replaceChildren();if(!state.diversions)return;const w=access();let rows;try{rows=w?.inspectorRouteHubDiversions?.();}catch(e){}const label=document.createElement('p');label.textContent='Shared diversion notices (not geocoded)';box.append(label);if(!Array.isArray(rows)){box.append(document.createTextNode('Not available for this session.'));return;}if(!rows.length){box.append(document.createTextNode('No saved diversion notices.'));return;}for(const n of rows.slice(0,30)){const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('p');s.textContent=n.title;p.textContent=n.details||'No additional details.';d.append(s,p);box.append(d);}}
 function renderStatus(){const activeKeys=['buses','stops','checks','priorities'].filter(need);el('layerStatus').textContent=activeKeys.map(k=>k+': '+(errors[k]|| (jobs[k]?'loading':data[k].length))).join(' · ')||'Choose layers to show.';}
-function sampleDeviation(){if(!state.deviation||!routeTracking||!route||!gps||gps.accuracy>35||joinPlan||joinBusy||initial){deviationStart=0;return;}const key=String(tripData?.id||'');if(key!==routeKey){routeKey=key;deviationPoints=[];deviationStart=0;}
+function sampleDeviation(){if(!state.deviation||!routeTracking||!route||!gps||gps.accuracy>35){deviationStart=0;return;}const key=String(tripData?.id||'');if(key!==routeKey){routeKey=key;deviationPoints=[];deviationStart=0;everMatched=false;}if(matched)everMatched=true;if(!everMatched)return;
  if(now()-lastDeviationSample<2000)return;lastDeviationSample=now();
  const n=nearestGeometry(route,gps.p),mapped=n&&route.segments.some(s=>s.mapped&&s.at<=n.at&&s.at+s.len>=n.at);
  if(!n||!mapped||n.dist<Math.max(65,gps.accuracy*2)){deviationStart=0;return;}if(!deviationStart)deviationStart=now();if(now()-deviationStart<8000)return;
@@ -85,8 +86,9 @@ function select(m){closeDetails();selectedMarker=m;el('layerDetails').hidden=fal
 function renderInspector(){if(!state.inspector)return;const box=el('inspectorRows');box.replaceChildren();const candidates=visibleBuses().map(v=>({v,p:priority(v),d:delayOf(v)})).filter(x=>x.p&&(x.p.planned||x.p.flag!=='RECENT')||x.d!==null&&(x.d<-60||x.d>300)).sort((a,b)=>Number(!!b.p?.highImportance)-Number(!!a.p?.highImportance)||Number(!!b.p?.planned)-Number(!!a.p?.planned)||dist(gps.p,a.v.coordinates)-dist(gps.p,b.v.coordinates)).slice(0,5);
  for(const x of candidates){const b=document.createElement('button');b.type='button';b.textContent=[text(x.v.service?.line_name)||'Bus',x.p?.highImportance?'High importance':x.p?.flag,delayLabel(x.d),Math.round(dist(gps.p,x.v.coordinates))+' m'].filter(Boolean).join(' · ');b.onclick=()=>select({kind:'bus',item:x.v});box.append(b);}if(!candidates.length)box.textContent='No verified nearby opportunities.';
 }
-function pause(){for(const k of Object.keys(jobs))abort(k);detailController?.abort();closeDetails();}
-function reset(){pause();for(const k of Object.keys(data))if(k!=='hazards')data[k]=[];for(const k of Object.keys(due))delete due[k];details.clear();deviationPoints=[];deviationStart=0;lastCenter=null;}
+function pause(){for(const k of Object.keys(jobs)){abort(k);delete due[k];}detailController?.abort();closeDetails();}
+function resetDeviation(){deviationPoints=[];deviationStart=0;everMatched=false;routeKey='';lastDeviationSample=0;}
+function reset(){pause();for(const k of Object.keys(data))if(k!=='hazards')data[k]=[];for(const k of Object.keys(due))delete due[k];details.clear();resetDeviation();lastCenter=null;}
 function init(){data.hazards=hazards();for(const k of Object.keys(state)){const input=el('layer-'+k);if(input)input.onchange=()=>{state[k]=input.checked;if(k==='inspector'&&state.inspector){state.priorities=true;state.buses=true;state.stageOnly=true;}sync();};}el('layerToggle').onclick=()=>{el('layerSheet').hidden=!el('layerSheet').hidden;renderStatus();};el('closeLayers').onclick=()=>{el('layerSheet').hidden=true;};el('layerRange').onchange=()=>{clearLayer('checks');tick();};el('addHazard').onclick=addHazard;el('saveHazard').onclick=saveHazard;el('cancelHazard').onclick=()=>el('hazardForm').hidden=true;el('closeLayerDetails').onclick=closeDetails;el('closeInspectorPanel').onclick=()=>{state.inspector=false;sync();};el('map').addEventListener('click',e=>{const r=el('map').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,m=hit.slice().reverse().find(m=>Math.hypot(m.x-x,m.y-y)<=m.r);if(m)select(m);});document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else tick();});setInterval(()=>{if(!visible()){if(Object.keys(jobs).length)pause();return;}tick();},3000);sync();}
-window.routeHubLayers={draw,tick,pause,reset,init};
+window.routeHubLayers={draw,tick,pause,reset,resetDeviation,init};
 })();
