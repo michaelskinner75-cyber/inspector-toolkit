@@ -305,6 +305,11 @@ function init(){
  if(!mounted){const section=$('checksheet');if(section){const observer=new MutationObserver(()=>{if(ensureTimingFields())observer.disconnect();});observer.observe(section,{childList:true,subtree:true});}}
  window.inspectorUpdateScheduledTiming=updateReliability;
  window.inspectorClearScheduledTiming=clearTiming;
+ window.inspectorAcceptRouteHubTransfer=function(payload){
+  const p=validateTransfer(payload),who=typeof getInspector==='function'?getInspector():'';
+  if(!p||!who||p.inspector&&p.inspector!==who||!$('loginPage')?.classList.contains('hidden')||!$('toggleCheckEntryBtn')?.dataset.entryControlsReady||!$('checkTypeChooser')||!$('csServiceReliability')||!$('csScheduledTime')||!$('csServiceSearch')||!$('csDestinationChoice'))return false;
+  try{sessionStorage.setItem(transferKey,JSON.stringify(payload));transferBlocked=false;return consumeTransfer();}catch(e){return false;}
+ };
  updateReliability();
  function handleTiming(e){
   const id=e.target.id;
