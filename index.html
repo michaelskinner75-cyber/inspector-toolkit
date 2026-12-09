@@ -28,8 +28,18 @@ body.hub-ready #hubBoot{opacity:0;pointer-events:none}
  window.openInspectorRouteHub=function(){
   if(opened)return true;
   opened=true;document.body.classList.add('route-hub-open');hub.setAttribute('aria-hidden','true');hub.inert=true;route.hidden=false;
-  route.src='bus-route-satnav/index.html?v=19&embed=hub';
+  route.src='bus-route-satnav/index.html?v=20&embed=hub';
   return true;
+ };
+ window.routeHubOpenInspection=function(payload){
+  if(!opened)return false;
+  try{
+   const rw=route.contentWindow,hw=hub.contentWindow;
+   if(typeof rw?.routeHubCanTransfer==='function'&&!rw.routeHubCanTransfer())return false;
+   if(typeof hw?.inspectorAcceptRouteHubTransfer!=='function')return false;
+   if(!hw.inspectorAcceptRouteHubTransfer(payload))return false;
+   return window.closeInspectorRouteHub();
+  }catch(e){return false;}
  };
  window.closeInspectorRouteHub=function(){
   if(!opened)return true;
