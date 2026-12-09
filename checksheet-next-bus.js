@@ -50,7 +50,8 @@ function matchJourney(detail,vehicle,code,now,date){
  const position=live&&Date.parse(live.datetime)>=Date.parse(vehicle.datetime||'')?live:vehicle;
  const stamp=Date.parse(position.datetime||'');
  // A cached journey or old GPS observation cannot establish a live arrival.
- if(!Number.isFinite(stamp)||stamp<now-3*minutes||stamp>now+minutes)return [];
+ if(!Number.isFinite(stamp)||stamp<now-10*minutes||stamp>now+minutes)return [];
+ const freshPosition=stamp>=now-3*minutes;
  const observed=v=>{const t=departureTime(v,date);return Number.isFinite(t)&&t<=now+30000?t:NaN;};
  let progress=-1,progressAt=NaN;
  const codeOf=t=>String(t?.stop?.atco_code||'').toUpperCase();
@@ -87,16 +88,20 @@ function matchJourney(detail,vehicle,code,now,date){
   const approaching=(pairIndex>=0&&i>pairIndex)||nextIsTarget||nearUpstream;
   // Never convert elapsed timetable time into a delay. Only extrapolate the
   // map's actual delay when the reported vehicle is still upstream.
-  const projected=approaching&&vehicleDelay!==null?scheduled+vehicleDelay*1000:NaN;
+  const projected=freshPosition&&approaching&&vehicleDelay!==null?scheduled+vehicleDelay*1000:NaN;
   const hasProjection=Number.isFinite(projected)&&projected>=now-30000&&projected<=now+90*minutes;
-  if(!approaching&&!hasPrediction)continue;
-  if(overdue&&!approaching)continue;
+  // A vehicle can be assigned to a future departure before it starts moving.
+  // Keep that distinct from an overdue service: never infer lateness from assignment alone.
+  const futureAssigned=scheduled>=now+minutes&&scheduled<=now+90*minutes&&trip.times.filter(x=>codeOf(x)===code).length===1&&progress<=i;
+  if(!freshPosition&&(overdue||!futureAssigned))continue;
+  if(!approaching&&!hasPrediction&&!futureAssigned)continue;
+  if(overdue&&(!approaching||!freshPosition))continue;
   if(overdue&&!hasPrediction&&!hasProjection&&now-scheduled>30*minutes)continue;
   const expected=hasPrediction?predicted:hasProjection?projected:NaN;
   const when=Number.isFinite(expected)?expected:Math.max(scheduled,now);
   if(when>now+90*minutes)continue;
   const delay=Number.isFinite(expected)?Math.round((expected-scheduled)/minutes):null;
-  const lateLabel=delay===null?(overdue?'Overdue · approaching':'Live time unavailable'):delay>0?delay+' min late':delay<0?Math.abs(delay)+' min early':'On time';
+  const lateLabel=delay===null?(overdue?'Overdue · approaching':approaching?'Live time unavailable':'Assigned · awaiting live time'):delay>0?delay+' min late':delay<0?Math.abs(delay)+' min early':'On time';
   out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,delay,journeyId,date});
  }
  return out;
@@ -112,14 +117,36 @@ async function lookup(code){
  const lineNames=new Set((stop.line_names||[]).map(x=>clean(x).toUpperCase()));
  const candidates=(Array.isArray(vehicles)?vehicles:[]).filter(v=>v.journey_id&&Array.isArray(v.coordinates)&&(!lineNames.size||!v.service?.line_name||lineNames.has(clean(v.service.line_name).toUpperCase())))
  .sort((a,b)=>metres(lat,lon,a.coordinates[1],a.coordinates[0])-metres(lat,lon,b.coordinates[1],b.coordinates[0]));
- const unique=[...new Map(candidates.map(v=>[v.journey_id,v])).values()].slice(0,16);
- const rows=[],now=Date.now(),{date}=currentDateTime();
- for(let i=0;i<unique.length;i+=4){
-  const group=await Promise.allSettled(unique.slice(i,i+4).map(async v=>matchJourney(await json('/api/vehiclejourneys/'+encodeURIComponent(v.journey_id)+'/details/'),v,code,now,date)));
-  for(const r of group)if(r.status==='fulfilled')rows.push(...r.value);
+ const rows=[],now=Date.now(),{date}=currentDateTime(),checked=new Set();
+ let detailFailures=0;
+ async function checkVehicles(list,limit){
+  const unique=[...new Map(list.filter(v=>v?.journey_id&&Array.isArray(v.coordinates)&&!checked.has(String(v.journey_id))).map(v=>[String(v.journey_id),v])).values()].slice(0,limit);
+  unique.forEach(v=>checked.add(String(v.journey_id)));
+  for(let i=0;i<unique.length;i+=4){
+   const group=await Promise.allSettled(unique.slice(i,i+4).map(async v=>matchJourney(await json('/api/vehiclejourneys/'+encodeURIComponent(v.journey_id)+'/details/'),v,code,now,date)));
+   for(const result of group){if(result.status==='fulfilled')rows.push(...result.value);else detailFailures++;}
+  }
+ }
+ await checkVehicles(candidates,16);
+ // If no local match, ask BusTimes for vehicles by the actual services serving this stop.
+ // This finds assigned journeys outside the original location box and avoids line-name collisions.
+ let fallbackFailed=false;
+ if(!rows.length){
+  try{
+   const services=await json('/api/services/?stops='+encodeURIComponent(code));
+   const ids=(Array.isArray(services)?services:services.results||[]).map(s=>String(s.id||'')).filter(id=>/^\d+$/.test(id)).slice(0,16);
+   if(ids.length){
+    const extra=await json('/vehicles.json?service='+ids.join(','));
+    const ordered=(Array.isArray(extra)?extra:[]).filter(v=>Array.isArray(v.coordinates)).sort((a,b)=>metres(lat,lon,a.coordinates[1],a.coordinates[0])-metres(lat,lon,b.coordinates[1],b.coordinates[0]));
+    await checkVehicles(ordered,16);
+   }
+  }catch(e){fallbackFailed=true;}
  }
  rows.sort((a,b)=>a.when-b.when);
- if(!rows.length)throw Error('No approaching tracked buses with a confirmed stop call');
+ if(!rows.length){
+  const error=Error(detailFailures||fallbackFailed?'Some BusTimes live data could not be checked.':'No verified tracked journeys returned for this stop.');
+  error.noVerifiedRows=true;throw error;
+ }
  return {name,rows,coords:[lon,lat],source:'BusTimes live tracked journeys'};
 }
 function field(id,value){
@@ -239,7 +266,7 @@ function init(){
  document.addEventListener('change',handleTiming,true);
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v18';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v19';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
@@ -320,7 +347,7 @@ function init(){
    if(!stopName)throw Error('Stop name unavailable.');
    status('');
    renderBoard({...data,name:stopName,updated:currentDateTime().time},code);
-  }catch(e){if(token!==revision)return;status('No live buses available.');button('Retry',()=>show(code,name));button('View BusTimes stop',()=>openStop(code));}
+  }catch(e){if(token!==revision)return;status(e.noVerifiedRows?e.message+' BusTimes stop may still show assigned departures.':'Unable to load BusTimes live data.');button('Retry',()=>chooseStops(true));button('View BusTimes stop',()=>openStop(code));}
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
  function selected(){
