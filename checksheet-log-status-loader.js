@@ -13,7 +13,7 @@ function inject(){
  if(!d.getElementById('checksheetLogStatusScript')){
   var b=d.createElement('script');
   b.id='checksheetLogStatusScript';
-  b.src='checksheet-log-status.js?v=20261208-nsa-issues-only-24';
+  b.src='checksheet-log-status.js?v=20261209-late-threshold-26';
   d.body.appendChild(b);
  }
 }
