@@ -222,6 +222,26 @@ function syncTool(){
  nav.append(tool);
 }
 
+
+window.inspectorRouteHubChecks=async function(range='30',center=null,radius=3000){
+ if(!allowed())throw Error('Checks map is restricted to Michael.');
+ if(!['1','7','30','all'].includes(String(range)))throw Error('Invalid range');
+ const catalogue=await loadCatalogue();if(!allowed())throw Error('Session expired');
+ const today=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).split('/').reverse().join('-');
+ const start=new Date(today);if(range!=='all')start.setUTCDate(start.getUTCDate()-Number(range)+1);
+ const min=start.toISOString().slice(0,10),groups=new Map();let unmapped=0;
+ for(const record of window.inspectorCheckMapRecords()){
+  if(record.date>today||range!=='all'&&record.date<min)continue;
+  const inspection=record.kind==='inspection',location=String(record.raw[inspection?8:3]??'').trim(),point=pointFor(location,catalogue);
+  if(!point){unmapped++;continue;}
+  const p=[point[1],point[0]];
+  if(center&&Math.hypot((p[0]-center[0])*111320*Math.cos(center[1]*Math.PI/180),(p[1]-center[1])*111320)>radius)continue;
+  const key=p.join(','),g=groups.get(key)||{p,location,count:0,latest:'',service:''};g.count++;
+  if(record.date>=g.latest){g.latest=record.date;g.service=String(record.raw[inspection?5:4]??'');}
+  groups.set(key,g);
+ }
+ return {points:[...groups.values()].slice(0,500),unmapped,incomplete:catalogue.incomplete||groups.size>500};
+};
 window.syncChecksMapTool=syncTool;
 document.addEventListener('inspector-hub-login-change',syncTool);
 const login=$('loginPage');
