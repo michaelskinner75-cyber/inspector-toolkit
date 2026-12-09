@@ -470,6 +470,13 @@ function render(){
  $('michaelDayPlanner').dispatchEvent(new Event('dp-render'));
 }
 let followToday=true;
+
+window.inspectorRouteHubPriorities=function(){
+ if(!person||inspector()!==person||!$('loginPage')?.classList.contains('hidden'))return null;
+ const all=services(),today=iso(new Date()),latest=new Map();
+ for(const item of Object.values(data)){if(item.person!==person||item.date>today)continue;const old=latest.get(item.serviceId);if(!old||old.date<item.date)latest.set(item.serviceId,item);}
+ return all.map(s=>{const p=latest.get(s.id),planned=!!p&&!p.deleted&&!p.done;const url=timesLink(s),slug=url?new URL(url).pathname.split('/').filter(Boolean).at(-1):'';return {code:str(s.code),slug,route:str(s.route),flag:s.flag,last:s.last,planned,highImportance:planned&&!!p.highImportance};}).filter(s=>s.slug);
+};
 function visibility(){
  const who=inspector();
  if(!who){if($('michaelDayPlanner')?.classList.contains('active')&&typeof openSection==='function')openSection('home');$('michaelDayPlanner')?.remove();$('dpNavButton')?.remove();person='';return;}
