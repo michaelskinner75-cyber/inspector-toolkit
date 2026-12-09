@@ -261,6 +261,42 @@ function apply(row,name,code,coords){
  field('csFleet',row.fleet||'');
  const boarding=$('csBoarding');if(boarding){boarding.dataset.stopCode=code||'';boarding.dataset.nextBusStopName=name;delete boarding.dataset.stopLat;delete boarding.dataset.stopLon;if(coords){boarding.dataset.stopLat=String(coords[1]);boarding.dataset.stopLon=String(coords[0]);}field('csBoarding',name);}
 }
+
+const transferKey='inspectorHubLiveBusAutofillV1';
+function validateTransfer(p,now=Date.now()){
+ if(!p||p.version!==1||!Number.isFinite(p.created)||p.created>now+5000||now-p.created>600000||!routeOK(clean(p.service))||!clean(p.destination)||clean(p.destination).length>240||!clean(p.stopName)||clean(p.stopName).length>240||!stopCode(p.stopCode)||!Number.isFinite(minutesOf(p.scheduled))||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||''))return null;
+ return {service:clean(p.service),destination:clean(p.destination)==='Destination not listed'?'':clean(p.destination),fleet:/^\d{3,6}$/.test(clean(p.fleet))?clean(p.fleet):'',scheduled:p.scheduled,date:p.date,delay:Number.isFinite(p.delay)&&now-p.created<120000?p.delay:null,name:clean(p.stopName),code:stopCode(p.stopCode),coords:Array.isArray(p.coords)&&p.coords.length===2&&p.coords.every(Number.isFinite)&&Math.abs(p.coords[0])<=180&&Math.abs(p.coords[1])<=90?p.coords:null,inspector:clean(p.inspector)};
+}
+function pendingTransfer(){try{return validateTransfer(JSON.parse(sessionStorage.getItem(transferKey)||'null'));}catch(e){return null;}}
+function dismissTransfer(){try{sessionStorage.removeItem(transferKey);}catch(e){}$('csBoardTransferNotice')?.remove();}
+function transferNotice(message,retry){let box=$('csBoardTransferNotice');if(!box){box=document.createElement('div');box.id='csBoardTransferNotice';box.style.cssText='padding:10px;margin:8px 0;border:1px solid #e8aa3d;border-radius:9px;color:#fff;background:#17324b;font-size:13px';$('toggleCheckEntryBtn')?.insertAdjacentElement('afterend',box);}box.replaceChildren(document.createTextNode(message));if(retry){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='Apply selected bus';b.onclick=()=>consumeTransfer();box.appendChild(b);}const cancel=document.createElement('button');cancel.type='button';cancel.className='btn';cancel.textContent='Dismiss';cancel.onclick=dismissTransfer;box.appendChild(cancel);}
+function hasInspectionDraft(){const ids=['csDriver','csServiceSearch','csService','csFleet','csBoarding','csDestination','csTimeOn','csScheduledTime','csDriverReason','csNSANotes','csVehicleIssueNotes','csServiceReliability','csServiceReliabilityNotes','csNatureOffence','csPassengers'];return ids.some(id=>clean($(id)?.value))||($('csDriverReport')?.value&&!/^No Driver Report$/i.test($('csDriverReport').value))||($('csVehicleIssue')?.value&&!/^No Vehicle Issues$/i.test($('csVehicleIssue').value))||($('csNSA')?.value==='No');}
+let transferApplying=false,transferBlocked=false;
+function consumeTransfer(){
+ const p=pendingTransfer();if(!p||transferApplying)return false;
+ const inspector=typeof getInspector==='function'?getInspector():'';
+ if(!inspector||!$('loginPage')?.classList.contains('hidden')||!$('toggleCheckEntryBtn')?.dataset.entryControlsReady||!$('checkTypeChooser')||!$('csServiceReliability')||!$('csScheduledTime')||!$('csServiceSearch')||!$('csDestinationChoice'))return false;
+ if(p.inspector&&p.inspector!==inspector){dismissTransfer();return true;}
+ transferApplying=true;
+ try{
+  if(typeof openSection==='function')openSection('checksheet');else document.querySelector('[data-open="checksheet"]')?.click();
+  document.querySelector('[data-check-type="inspection"]')?.click();
+  const toggle=$('toggleCheckEntryBtn');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();
+  if(hasInspectionDraft()){transferBlocked=true;transferNotice('An unfinished inspection is already open. Save or clear it first, then tap Apply selected bus. Your existing draft has not been changed.',true);return true;}
+  // Reuse the existing auto-fill logic; never write the boarding time or submit.
+  field('csDate',currentDateTime().date);
+  apply(p,p.name,p.code,p.coords);selectJourney(p);
+  dismissTransfer();transferBlocked=false;
+  transferNotice('Bus details added from Live Bus Stop Display. Check the details and enter the actual boarding time and driver before submitting.',false);
+  return true;
+ }finally{transferApplying=false;}
+}
+function startTransferListener(){
+ if(!pendingTransfer())return;
+ let ticks=0;const timer=setInterval(()=>{if(transferBlocked||!pendingTransfer()||consumeTransfer()||++ticks>=180)clearInterval(timer);},500);
+ document.addEventListener('inspector-hub-login-change',()=>setTimeout(()=>{if(!transferBlocked)consumeTransfer();},1800));
+}
+
 function init(){
  const box=$('csNextBusTools');
  if(!box||!$('csNextBusBtn'))return false;
@@ -288,7 +324,8 @@ function init(){
  document.addEventListener('change',handleTiming,true);
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v21';
+ startTransferListener();
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v22';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
