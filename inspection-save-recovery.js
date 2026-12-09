@@ -155,6 +155,21 @@ function nextOffenceRef(date,inspector){
  const key='offenceRefCounter:'+prefix;high=Math.max(high,Number(localStorage.getItem(key)||0)||0);
  const result=prefix+(high+1);localStorage.setItem(key,String(high+1));return result;
 }
+function reliabilityForSave(type,notes,scheduled,boarded){
+ const minutes=v=>{const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(v||'').trim());return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:null;};
+ const s=minutes(scheduled),a=minutes(boarded),delay=s!==null&&a!==null?((a-s+2160)%1440)-720:null;
+ const lines=String(notes||'').split('\n');
+ const generated=/^Service late by \d+ minutes?(?: \(estimated\))?$/i;
+ if(type==='Late Running'){
+  const auto=lines.filter(x=>generated.test(x.trim()));
+  const remaining=lines.filter(x=>!generated.test(x.trim())).join('\n').trim();
+  // A measured delay takes precedence over earlier predictions.
+  if(delay!==null&&delay<=5&&(auto.length||!remaining))return remaining;
+  // With no measured time, discard only a generated within-tolerance estimate.
+  if(delay===null&&auto.length&&!remaining&&auto.every(x=>Number(x.match(/\d+/)[0])<=5))return '';
+ }
+ return [type,notes].filter(Boolean).join(' — ');
+}
 function buildRows(){
  const depot=val('csDepot')==='Other'?val('csDepotOther'):val('csDepot');
  const service=val('csServiceSearch')||val('csService');
@@ -173,7 +188,7 @@ function buildRows(){
  const nature=val('csNatureOffence'),passengers=val('csPassengers'),status=val('csJourneyStatus')||'On Time',early=status==='Early'?(val('csConfirmedEarly')||'No'):'No';
  const reliabilityType=val('csServiceReliability');
  const reliabilityNotes=val('csServiceReliabilityNotes');
- const reliabilityText=[reliabilityType,reliabilityNotes].filter(Boolean).join(' — ');
+ const reliabilityText=reliabilityForSave(reliabilityType,reliabilityNotes,val('csScheduledTime'),val('csTimeOn'));
  const scheduled=val('csScheduledTime');
  const row=[date,time,inspector,depot,driver,service,fleet,scheduled&&!val('csTimeOn')?'':boarded,val('csBoarding'),destination,val('csNSA'),val('csNSAFault'),val('csNSANotes'),reportType,reportReason,ref,nature,passengers,status,early,reliabilityText,scheduled];
  const items=[{sheet:'Inspections',row,confirmed:false,sentAt:0},
