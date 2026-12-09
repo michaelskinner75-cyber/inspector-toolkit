@@ -171,7 +171,7 @@ function setLivePanel(on){
  $('liveToggle').setAttribute('aria-pressed',String(liveEnabled));$('liveToggle').title=liveEnabled?'Hide live bus times':'Show live bus times';
  $('navView').classList.toggle('liveOn',liveEnabled);$('livePane').hidden=!liveEnabled;
  const frame=$('liveBoardFrame');
- if(liveEnabled){frame.src='../live-bus-display/index.html?v=3&embed=satnav';}
+ if(liveEnabled){frame.src='../live-bus-display/index.html?v=4&embed=satnav';}
  else {frame.src='about:blank';}
  if(active)requestAnimationFrame(drawMap);
 }
