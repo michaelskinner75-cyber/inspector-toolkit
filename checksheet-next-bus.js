@@ -176,11 +176,11 @@ function clearAutoReliability(){
  }
  // The generated note may already have been deleted by the inspector.
  // Do not leave an automatically selected Late Running category behind.
- if(ownedCategory&&type.value==='Late Running'&&!notes.value.trim()){
+ if(ownedCategory&&type.value==='Late Running'){
   type.value='';notify(type);
  }
 }
-function formDate(){const raw=clean($('csDate')?.value);return raw&&typeof window.normaliseDateForSave==='function'?window.normaliseDateForSave(raw):raw;}
+function formDate(){return clean($('csDate')?.value);}
 function minutesOf(value){const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(value||'').trim());return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:NaN;}
 function timeDifference(boarded,scheduled){
  let d=boarded-scheduled;
@@ -223,7 +223,7 @@ function updateReliability(){
   const existing=notes.value.split('\n').find(x=>/^Service late by \d+ minutes?( \(estimated\))?$/.test(x));
   if(existing){autoComment=existing;autoCategory=true;}
  }
- if(!Number.isFinite(delay)||delay<=5){clearAutoReliability();return;}
+ if(!Number.isFinite(delay)||delay<=5){clearAutoReliability();if(Number.isFinite(delay)&&delay<=5&&type.value==='Late Running'&&!manualLateCategory&&!notes.value.trim()){type.value='';notify(type);}return;}
  if(type.value&&type.value!=='Late Running'){clearAutoReliability();return;}
  if(!type.value){type.value='Late Running';autoCategory=true;manualLateCategory=false;notify(type);}
  const comment='Service late by '+delay+' minute'+(delay===1?'':'s')+(actual?'':' (estimated)');
@@ -325,7 +325,7 @@ function init(){
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
  startTransferListener();
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v22';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v23';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
