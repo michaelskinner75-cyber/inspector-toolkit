@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const KEY='inspectorDisplaySize';
-const MODES={phone:'Standard Phone',plus:'Large Phone',ipad:'iPad',laptop:'Laptop / PC'};
+const MODES={phone:'Standard Phone',plus:'Large Phone',duo:'iPhone Duo',ipad:'iPad',laptop:'Laptop / PC'};
 function chooseDefault(){
  const w=Math.max(document.documentElement.clientWidth||0,window.innerWidth||0);
  const h=Math.max(document.documentElement.clientHeight||0,window.innerHeight||0);
@@ -12,7 +12,7 @@ function chooseDefault(){
 }
 function apply(mode){
  if(!MODES[mode])mode=chooseDefault();
- document.body.classList.remove('display-phone','display-plus','display-ipad','display-laptop','display-large');
+ document.body.classList.remove('display-phone','display-plus','display-ipad','display-laptop','display-large','display-duo');
  document.body.classList.add('display-'+mode);
  document.documentElement.dataset.displaySize=mode;
  localStorage.setItem(KEY,mode);
@@ -91,6 +91,17 @@ function addStyles(){
  body.display-laptop .field,body.display-laptop .searchBar{font-size:18px;padding:15px}
  body.display-laptop button,body.display-laptop .btn,body.display-laptop .backBtn{font-size:17px}
  body.display-laptop .serviceFrame{height:calc(100vh - 250px);min-height:720px}
+ body.display-duo .wrap{width:100%;max-width:1100px;padding:6px;box-sizing:border-box}
+ body.display-duo .machine{padding:9px;border-width:3px;min-width:0}
+ body.display-duo .nav,body.display-duo .grid,body.display-duo .grid2{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+ body.display-duo .nav button{min-height:64px;font-size:15px}
+ body.display-duo .field,body.display-duo .searchBar{font-size:16px;min-width:0}
+ body.display-duo .panel,body.display-duo .log{min-width:0;padding:10px}
+ body.display-duo .brandLogo{max-height:120px}
+ body.display-duo .displaySizeChoices{grid-template-columns:repeat(2,minmax(0,1fr))}
+ @media(min-width:580px){body.display-duo .nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}body.display-duo .machine{padding:12px}body.display-duo #michaelDayPlanner .dpColumns{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+ @media(max-width:579px){body.display-duo #michaelDayPlanner .dpColumns{grid-template-columns:1fr!important}}
+ @media(max-width:420px){body.display-duo .grid,body.display-duo .grid2,body.display-duo .nav{grid-template-columns:1fr!important}body.display-duo .machine{padding:6px}body.display-duo .wrap{padding:4px}}
  @media(max-width:1200px){body.display-laptop .nav{grid-template-columns:repeat(3,1fr)!important}}
  @media(max-width:760px){body.display-ipad .nav,body.display-ipad .grid,body.display-ipad .grid2,body.display-laptop .nav,body.display-laptop .grid,body.display-laptop .grid2{grid-template-columns:1fr!important}}
  `;
@@ -102,7 +113,7 @@ function build(){
  const version=document.getElementById('loginVersion');
  const box=document.createElement('div');
  box.id='displaySizeBox';box.className='displaySizeBox';
- box.innerHTML='<div class="displaySizeTitle">Choose screen layout</div><div class="displaySizeChoices"><button type="button" class="displaySizeChoice" data-display-size="phone"><span class="sizeIcon">📱</span>Standard Phone</button><button type="button" class="displaySizeChoice" data-display-size="plus"><span class="sizeIcon">📲</span>Large Phone</button><button type="button" class="displaySizeChoice" data-display-size="ipad"><span class="sizeIcon">▯</span>iPad</button><button type="button" class="displaySizeChoice" data-display-size="laptop"><span class="sizeIcon">💻</span>Laptop / PC</button></div><div class="displaySizeHint">Your choice is remembered for next time.</div>';
+ box.innerHTML='<div class="displaySizeTitle">Choose screen layout</div><div class="displaySizeChoices"><button type="button" class="displaySizeChoice" data-display-size="phone"><span class="sizeIcon">📱</span>Standard Phone</button><button type="button" class="displaySizeChoice" data-display-size="plus"><span class="sizeIcon">📲</span>Large Phone</button><button type="button" class="displaySizeChoice" data-display-size="duo"><span class="sizeIcon">📖</span>iPhone Duo</button><button type="button" class="displaySizeChoice" data-display-size="ipad"><span class="sizeIcon">▯</span>iPad</button><button type="button" class="displaySizeChoice" data-display-size="laptop"><span class="sizeIcon">💻</span>Laptop / PC</button></div><div class="displaySizeHint">Your choice is remembered for next time.</div>';
  if(version)card.insertBefore(box,version);else{const loginBtn=document.getElementById('loginBtn');if(loginBtn)card.insertBefore(box,loginBtn);else card.appendChild(box);}
  box.addEventListener('click',e=>{const b=e.target.closest('[data-display-size]');if(b)apply(b.dataset.displaySize);});
  apply(localStorage.getItem(KEY)||chooseDefault());
