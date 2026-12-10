@@ -126,6 +126,14 @@ function addStyles(){
  body.display-duo.duo-fit-home #homeQuickTools>button,body.display-duo.duo-fit-home #homeQuickTools>#icTile{min-height:40px!important;padding:5px 3px!important}
  body.display-duo.duo-fit-home #home .nav button{min-height:46px!important;padding-top:6px!important;padding-bottom:6px!important}
  body.display-duo.duo-fit-home #home .panel{margin:5px 0!important;padding:6px!important}
+ @media screen {
+ html[data-display-size="duo"] body.display-duo:not(.duo-fit-home) .wrap .machine{height:100dvh!important;min-height:0!important;max-height:100dvh!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-width:thin}
+ html[data-display-size="duo"] body.display-duo:not(.duo-fit-home) .wrap{height:100dvh!important;overflow:hidden!important}
+ html[data-display-size="duo"] body.display-duo:not(.duo-fit-home){height:100dvh!important;min-height:0!important;overflow:hidden!important}
+ body.display-duo .section:not(#home){min-width:0;max-width:100%;box-sizing:border-box}
+ body.display-duo .section:not(#home) .grid,body.display-duo .section:not(#home) .grid2{min-width:0}
+ body.display-duo .section:not(#home) .field{max-width:100%;box-sizing:border-box}
+ }
  @media(max-width:1200px){body.display-laptop .nav{grid-template-columns:repeat(3,1fr)!important}}
  @media(max-width:760px){body.display-ipad .nav,body.display-ipad .grid,body.display-ipad .grid2,body.display-laptop .nav,body.display-laptop .grid,body.display-laptop .grid2{grid-template-columns:1fr!important}}
  `;
