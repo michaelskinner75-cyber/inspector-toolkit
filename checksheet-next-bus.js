@@ -21,15 +21,19 @@ function bounds(lat,lon,dy,dx){return new URLSearchParams({xmin:lon-dx,ymin:lat-
 function metres(lat,lon,y,x){return Math.hypot((y-lat)*111320,(x-lon)*111320*Math.cos(lat*Math.PI/180));}
 async function nearby(force=false){
  const p=await new Promise((resolve,reject)=>{
-  if(!navigator.geolocation)return reject(Error('Location permission unavailable'));
-  navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:12000,maximumAge:force?0:30000});
+  if(!navigator.geolocation)return reject(Error('GPS unavailable'));
+  navigator.geolocation.getCurrentPosition(resolve,e=>reject(Error(e.code===1?'GPS permission denied':e.code===3?'GPS timed out':'GPS unavailable')),{enableHighAccuracy:true,timeout:15000,maximumAge:force?0:30000});
  });
  const {latitude:lat,longitude:lon}=p.coords;
- const result=await json('/stops.json?'+bounds(lat,lon,.006,.012));
- return (result.features||[]).map(f=>{
-  const [x,y]=f.geometry.coordinates,prop=f.properties||{};
-  return {code:stopCode(prop.url),name:clean(prop.name),bearing:prop.indicator||'',dist:Math.round(metres(lat,lon,y,x))};
- }).filter(s=>s.code&&s.name).sort((a,b)=>a.dist-b.dist).slice(0,6);
+ for(const radius of [.003,.006,.015]){
+  const result=await json('/stops.json?'+bounds(lat,lon,radius,radius/Math.max(.3,Math.cos(lat*Math.PI/180))));
+  const stops=(result.features||[]).map(f=>{
+   const [x,y]=f.geometry?.coordinates||[],prop=f.properties||{};
+   return {code:stopCode(prop.atco_code||prop.url||f.id),name:clean(prop.name),bearing:prop.indicator||'',dist:Math.round(metres(lat,lon,y,x))};
+  }).filter(s=>s.code&&s.name&&Number.isFinite(s.dist)).sort((a,b)=>a.dist-b.dist).slice(0,8);
+  if(stops.length)return stops;
+ }
+ throw Error('BusTimes returned no stops in this area');
 }
 function departureTime(v,date){
  if(!v)return NaN;
@@ -344,7 +348,7 @@ function init(){
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
  startTransferListener();
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v23';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v26';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
@@ -439,13 +443,13 @@ function init(){
   const s=selected();
   busy=true;const token=++revision;$('csNextBusBtn').disabled=true;choices.replaceChildren();status('Finding stops…');
   try{
-   let stops;try{stops=await nearby(force);}catch(e){if(typeof window.inspectorFindNearbyStops!=='function')throw e;stops=await window.inspectorFindNearbyStops(force);}if(token!==revision)return;
+   let stops;try{stops=await nearby(force);}catch(e){if(typeof window.inspectorFindNearbyStops!=='function')throw e;try{stops=await window.inspectorFindNearbyStops(force);if(!stops?.length)throw e;}catch(ignore){throw e;}}if(token!==revision)return;
    const found=stops.filter(s=>stopCode(s.code)).slice(0,8);
    if(s&&!found.some(x=>stopCode(x.code)===s.code))found.unshift({...s,dist:null});
    if(!found.length)throw Error('No nearby stops with a code');
    status('Choose a stop');
    for(const s of found)button(s.name+(s.dist!=null?' · '+s.dist+' m':''),()=>show(stopCode(s.code),s.name));
-  }catch(e){if(token!==revision)return;status('No nearby stops found.');if(s)button(s.name,()=>show(s.code,s.name));}
+  }catch(e){if(token!==revision)return;status('Stop lookup: '+(e.name==='AbortError'?'BusTimes request timed out':e.message||'Connection failed'));button('Retry GPS stop search',()=>chooseStops(true));button('Enter BusTimes stop code',()=>{const code=stopCode(prompt('Enter the ATCO stop code or BusTimes stop URL')||'');if(code)show(code,code);});if(s)button(s.name,()=>show(s.code,s.name));}
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
  main.onclick=()=>{if(busy)return;if(main.getAttribute('aria-expanded')==='true'){reset();return;}chooseStops();};
