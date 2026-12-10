@@ -74,9 +74,17 @@ function matchJourney(detail,vehicle,code,now,date){
  }
  for(let i=0;i<trip.times.length;i++){
   const t=trip.times[i];
-  if(codeOf(t)!==code||t.pick_up===false||['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase())||Number.isFinite(observed(t.actual_departure_time))||i<progress||(pairIndex>=0&&i<=pairIndex))continue;
+  if(codeOf(t)!==code||t.pick_up===false||['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase()))continue;
   const scheduled=departureTime(t.aimed_departure_time||t.aimed_arrival_time,date);
   if(!Number.isFinite(scheduled))continue;
+  const departed=observed(t.actual_departure_time);
+  const passed=Number.isFinite(departed)||i<progress||(pairIndex>=0&&i<=pairIndex);
+  if(passed){
+   if(freshPosition&&Number.isFinite(departed)&&departed<=now&&departed>=now-5*minutes){
+    out.push({service,destination,fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:'',passedAt:timeLabel(departed),passed:true,when:departed,lateLabel:'Already passed · tracked departure',delay:null,journeyId,date});
+   }
+   continue;
+  }
   const predicted=departureTime(t.expected_departure_time||t.expected_arrival_time,date);
   const hasPrediction=Number.isFinite(predicted)&&predicted>=now-30000&&predicted<=now+90*minutes;
   const overdue=scheduled<now-30000;
@@ -131,7 +139,7 @@ async function lookup(code){
  // If no local match, ask BusTimes for vehicles by the actual services serving this stop.
  // This finds assigned journeys outside the original location box and avoids line-name collisions.
  let fallbackFailed=false;
- if(!rows.length){
+ if(!rows.some(r=>!r.passed)){
   try{
    const services=await json('/api/services/?stops='+encodeURIComponent(code));
    const ids=(Array.isArray(services)?services:services.results||[]).map(s=>String(s.id||'')).filter(id=>/^\d+$/.test(id)).slice(0,16);
@@ -142,7 +150,7 @@ async function lookup(code){
    }
   }catch(e){fallbackFailed=true;}
  }
- rows.sort((a,b)=>a.when-b.when);
+ const recent=rows.filter(r=>r.passed).sort((a,b)=>b.when-a.when).slice(0,1);const upcoming=rows.filter(r=>!r.passed).sort((a,b)=>a.when-b.when);rows.splice(0,rows.length,...recent,...upcoming);
  if(!rows.length){
   const error=Error(detailFailures||fallbackFailed?'Some BusTimes live data could not be checked.':'No verified tracked journeys returned for this stop.');
   error.noVerifiedRows=true;throw error;
@@ -383,13 +391,14 @@ function init(){
   table.innerHTML='<thead><tr><th scope="col">Service</th><th scope="col">Destination / Fleet</th><th scope="col">Scheduled / Expected</th></tr></thead>';
   const tbody=document.createElement('tbody');table.appendChild(tbody);
   for(const row of data.rows){
+   if(row.passed||row===data.rows.find(r=>!r.passed)&&data.rows.some(r=>r.passed)){const section=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=3;cell.textContent=row.passed?'Already passed — last tracked bus':'Upcoming buses';cell.style.cssText='font-weight:bold;color:#fff;background:#385166;padding:8px';section.appendChild(cell);tbody.appendChild(section);}
    const tr=document.createElement('tr');const service=document.createElement('td');
    const badge=document.createElement('strong');badge.className='csDepartureService';badge.textContent=row.service;
    service.appendChild(badge);tr.appendChild(service);
    const destination=document.createElement('td');const name=document.createElement('strong');name.textContent=row.destination;destination.appendChild(name);
    const fleet=document.createElement('small');fleet.textContent=row.fleet?'Fleet '+row.fleet:'Fleet not listed';destination.appendChild(fleet);tr.appendChild(destination);
    const time=document.createElement('td');time.textContent=row.scheduled||'—';
-   const eta=document.createElement('small');eta.textContent=row.expected?'Est. '+row.expected:'Est. —';time.appendChild(eta);
+   const eta=document.createElement('small');eta.textContent=row.passed?'Passed '+row.passedAt:row.expected?'Est. '+row.expected:'Est. —';time.appendChild(eta);
    if(row.lateLabel){const late=document.createElement('small');late.className='csBusLate';late.style.color=row.delay===null?'#c5d2dc':row.delay>0?'#ff8585':row.delay<0?'#ffc76d':'#7bd9a4';late.textContent=row.lateLabel;time.appendChild(late);}tr.appendChild(time);
    const actionRow=document.createElement('tr');actionRow.className='csBusActionRow';
    const actionCell=document.createElement('td');actionCell.colSpan=3;
