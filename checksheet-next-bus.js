@@ -2,7 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const clean=s=>String(s||'').replace(/\u00ad/g,'').replace(/\s+/g,' ').trim();
-const stopCode=s=>String(s||'').match(/\b\d{4}[A-Z][A-Z0-9]{3,9}\b/i)?.[0]?.toUpperCase()||'';
+const stopCode=s=>String(s||'').match(/(?:^|\/)(\d{3,4}[A-Z0-9]{5,9})(?=\/|[?#]|$)/i)?.[1]?.toUpperCase()||'';
 const fleetOf=s=>clean(s).match(/(?:^|\s)(\d{4,6})\s*[-–—]\s*[A-Z]{1,3}\d{1,4}\s*[A-Z]{1,3}\b/i)?.[1]||'';
 const routeOK=s=>/^[A-Z]{0,4}\d{1,4}[A-Z]{0,3}$/i.test(s)||/^[A-Z]{1,3}$/i.test(s);
 async function get(url,options={}){
@@ -29,8 +29,8 @@ async function nearby(force=false){
   const result=await json('/stops.json?'+bounds(lat,lon,radius,radius/Math.max(.3,Math.cos(lat*Math.PI/180))));
   const stops=(result.features||[]).map(f=>{
    const [x,y]=f.geometry?.coordinates||[],prop=f.properties||{};
-   return {code:stopCode(prop.atco_code||prop.url||f.id),name:clean(prop.name),bearing:prop.indicator||'',dist:Math.round(metres(lat,lon,y,x))};
-  }).filter(s=>s.code&&s.name&&Number.isFinite(s.dist)).sort((a,b)=>a.dist-b.dist).slice(0,8);
+   return {code:stopCode(prop.atco_code)||stopCode(prop.url)||stopCode(f.id),name:clean(prop.name),bearing:prop.indicator||'',dist:Math.round(metres(lat,lon,y,x))};
+  }).filter(s=>s.code&&s.name&&!/Edinburgh Trams/i.test(s.name)&&Number.isFinite(s.dist)).sort((a,b)=>a.dist-b.dist).slice(0,8);
   if(stops.length)return stops;
  }
  throw Error('BusTimes returned no stops in this area');
@@ -348,7 +348,7 @@ function init(){
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
  startTransferListener();
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v26';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v27';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
