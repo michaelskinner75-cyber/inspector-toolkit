@@ -114,10 +114,14 @@ function addStyles(){
  @media(max-width:579px){body.display-duo .brandHeader{flex-direction:row!important;display:flex!important;align-items:center!important}body.display-duo #home .nav{grid-template-columns:repeat(2,minmax(0,1fr))!important}body.display-duo #home .nav button{min-height:54px!important;font-size:13px!important}}
  @media(min-width:580px){body.display-duo #home .nav button{min-height:52px!important;font-size:15px!important}body.display-duo .brandLogo{max-height:48px!important}}
  @media screen {
+ html[data-display-size="duo"]{height:100%;overflow-y:auto;scroll-padding-top:8px}
+ html[data-display-size="duo"] body.display-duo .wrap{min-height:100%;display:flex;flex-direction:column}
+ html[data-display-size="duo"] body.display-duo .wrap .machine{flex:1 0 auto}
+
  html[data-display-size="duo"]{width:100%;min-height:100%;margin:0!important;padding:0!important}
- html[data-display-size="duo"] body.display-duo{width:100%!important;max-width:none!important;margin:0!important;padding:0!important;min-height:100dvh;overflow-x:hidden}
+ html[data-display-size="duo"] body.display-duo{width:100%!important;max-width:none!important;margin:0!important;padding:0!important;min-height:100%;overflow-x:clip;overflow-y:auto}
  html[data-display-size="duo"] body.display-duo .wrap{width:100%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:0!important;box-sizing:border-box!important}
- html[data-display-size="duo"] body.display-duo .wrap .machine{width:100%!important;max-width:none!important;min-width:0!important;min-height:100vh;min-height:100dvh;margin:0!important;box-sizing:border-box!important;border-width:3px!important;border-radius:14px!important;padding:7px!important}
+ html[data-display-size="duo"] body.display-duo .wrap .machine{width:100%!important;max-width:none!important;min-width:0!important;min-height:100%;margin:0!important;box-sizing:border-box!important;border-width:3px!important;border-radius:14px!important;padding:7px!important}
  }
  @media(max-width:1200px){body.display-laptop .nav{grid-template-columns:repeat(3,1fr)!important}}
  @media(max-width:760px){body.display-ipad .nav,body.display-ipad .grid,body.display-ipad .grid2,body.display-laptop .nav,body.display-laptop .grid,body.display-laptop .grid2{grid-template-columns:1fr!important}}
@@ -135,6 +139,6 @@ function build(){
  box.addEventListener('click',e=>{const b=e.target.closest('[data-display-size]');if(b)apply(b.dataset.displaySize);});
  apply(localStorage.getItem(KEY)||chooseDefault());
 }
-function init(){addStyles();apply(localStorage.getItem(KEY)||chooseDefault());build();}
+function init(){addStyles();apply(localStorage.getItem(KEY)||chooseDefault());build();if(document.body.classList.contains('display-duo')){window.scrollTo(0,0);window.addEventListener('orientationchange',()=>{if(document.body.classList.contains('display-duo')&&document.getElementById('home')?.classList.contains('active'))requestAnimationFrame(()=>window.scrollTo(0,0));});}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
