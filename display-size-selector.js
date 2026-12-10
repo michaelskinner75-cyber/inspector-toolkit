@@ -119,6 +119,13 @@ function addStyles(){
  html[data-display-size="duo"] body.display-duo .wrap{display:block!important;width:100%!important;height:auto!important;min-height:0!important;max-width:none!important;margin:0!important;padding:0!important;box-sizing:border-box!important}
  html[data-display-size="duo"] body.display-duo .wrap .machine{display:block!important;width:100%!important;height:auto!important;max-width:none!important;min-height:100vh;min-height:100dvh;margin:0!important;box-sizing:border-box!important;border-width:3px!important;border-radius:14px!important;padding:7px!important}
  }
+ /* Fit only the home dashboard; expanded tools and forms retain natural scrolling. */
+ body.display-duo.duo-fit-home .wrap .machine{zoom:var(--duo-home-scale,1);width:calc(100% / var(--duo-home-scale,1))!important;min-height:calc(100dvh / var(--duo-home-scale,1))!important}
+ body.display-duo.duo-fit-home .credit{margin:4px 0!important;font-size:11px!important}
+ body.display-duo.duo-fit-home #homeQuickTools{margin:5px 0!important;gap:5px!important}
+ body.display-duo.duo-fit-home #homeQuickTools>button,body.display-duo.duo-fit-home #homeQuickTools>#icTile{min-height:40px!important;padding:5px 3px!important}
+ body.display-duo.duo-fit-home #home .nav button{min-height:46px!important;padding-top:6px!important;padding-bottom:6px!important}
+ body.display-duo.duo-fit-home #home .panel{margin:5px 0!important;padding:6px!important}
  @media(max-width:1200px){body.display-laptop .nav{grid-template-columns:repeat(3,1fr)!important}}
  @media(max-width:760px){body.display-ipad .nav,body.display-ipad .grid,body.display-ipad .grid2,body.display-laptop .nav,body.display-laptop .grid,body.display-laptop .grid2{grid-template-columns:1fr!important}}
  `;
@@ -135,6 +142,22 @@ function build(){
  box.addEventListener('click',e=>{const b=e.target.closest('[data-display-size]');if(b)apply(b.dataset.displaySize);});
  apply(localStorage.getItem(KEY)||chooseDefault());
 }
-function init(){addStyles();apply(localStorage.getItem(KEY)||chooseDefault());build();if(document.body.classList.contains('display-duo')){window.scrollTo(0,0);window.addEventListener('orientationchange',()=>{if(document.body.classList.contains('display-duo')&&document.getElementById('home')?.classList.contains('active'))requestAnimationFrame(()=>window.scrollTo(0,0));});}}
+let fitFrame=0;
+function fitDuoHome(){
+ const body=document.body,home=document.getElementById('home'),machine=document.querySelector('.wrap .machine');
+ if(!machine||!home)return;
+ const active=body.classList.contains('display-duo')&&home.classList.contains('active')&&!home.querySelector('[aria-expanded="true"]')&&!home.querySelector('input:focus,textarea:focus');
+ body.classList.toggle('duo-fit-home',active);
+ if(!active){body.style.removeProperty('--duo-home-scale');return;}
+ body.style.setProperty('--duo-home-scale','1');
+ const height=document.documentElement.clientHeight||window.innerHeight;
+ const natural=machine.getBoundingClientRect().height;
+ if(height>0&&natural>height+1){
+  const scale=Math.max(.72,Math.min(1,(height-2)/natural));
+  body.style.setProperty('--duo-home-scale',String(scale));
+ }
+}
+function queueFit(){if(fitFrame)return;fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitDuoHome();});}
+function init(){addStyles();apply(localStorage.getItem(KEY)||chooseDefault());build();queueFit();window.addEventListener('resize',queueFit);window.addEventListener('orientationchange',queueFit);document.addEventListener('focusin',queueFit);document.addEventListener('focusout',queueFit);document.addEventListener('click',queueFit);const home=document.getElementById('home');if(home){new MutationObserver(queueFit).observe(home,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden','aria-expanded']});}new MutationObserver(queueFit).observe(document.body,{attributes:true,attributeFilter:['class']});document.fonts?.ready.then(queueFit);window.addEventListener('load',queueFit);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
