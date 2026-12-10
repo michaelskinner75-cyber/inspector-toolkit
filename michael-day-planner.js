@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id),str=v=>String(v??'').trim();
 const esc=v=>str(v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const SHEET='Inspector Day Planner',CACHE='inspectorDayPlannerCloudCacheV1',PENDING='inspectorDayPlannerPendingV1';
-let person='',date='',data={},pending=[],status='Loading shared plans...',query='',weekFilter=false,started=false,busy=false,requesting=false;
+let person='',date='',data={},pending=[],status='Loading shared plans...',query='',weekFilter=false,hideBackshift=false,started=false,busy=false,requesting=false;
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function inspector(){
  let name='';try{name=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
@@ -35,6 +35,7 @@ function services(){
   return {...s,rank,days,last,flag:['NEVER CHECKED','OVERDUE','RECENT'][rank]};
  }).sort((a,b)=>a.rank-b.rank||b.days-a.days||str(a.code).localeCompare(str(b.code),undefined,{numeric:true}));
 }
+function isBackshift(s,day){const weekday=new Date(day+'T12:00:00').getDay();return (window.InspectorCoverageOperatingPattern?.(s)?.markers||[]).some(label=>{const m=label.match(/^Back shift only(?: \((Mon–Sat|Mon–Fri|Sat|Sun)\))?$/i);if(!m)return false;return !m[1]||m[1]==='Mon–Sat'&&weekday>=1||m[1]==='Mon–Fri'&&weekday>=1&&weekday<=5||m[1]==='Sat'&&weekday===6||m[1]==='Sun'&&weekday===0;});}
 function timesLink(s){
  const route=str(window.InspectorCoverageTimetableUrl?.(s)||'');
  return /^https:\/\/(?:www\.)?bustimes\.org\/services\/[a-z0-9/_-]+(?:\?[a-z0-9=&_%.-]*)?$/i.test(route)?route:'';
@@ -239,7 +240,7 @@ function build(){
      <details class="dpBox dpSearchBox" id="dpServicesPanel" open>
       <summary>Services needing attention</summary>
       <label>Search services<input id="dpSearch" type="search" placeholder="Service or place"></label>
-      <label class="dpWeekFilter"><input id="dpWeekFilter" type="checkbox">Not checked in the last 7 days</label>
+      <label class="dpWeekFilter"><input id="dpWeekFilter" type="checkbox">Not checked in the last 7 days</label><button type="button" class="dpBtn" id="dpBackshiftFilter" aria-pressed="false">Hide backshift services</button>
       <p class="dpMuted">Markers use the timetable for 7–13 December 2026. Counts cover both directions. Times are at each journey’s starting stop. Departures marked “next day” belong to the previous evening’s timetable.</p>
       <div id="dpServices" class="dpList"></div>
      </details>
@@ -366,6 +367,7 @@ function build(){
   drivers.querySelector('#dpDriverDepot').addEventListener('change',showDrivers);
   drivers.querySelector('#dpDriverSearch').addEventListener('input',showDrivers);
   sec.querySelector('#dpRefresh').addEventListener('click',refreshDrivers);
+  sec.querySelector('#dpBackshiftFilter').addEventListener('click',()=>{hideBackshift=!hideBackshift;try{localStorage.setItem('inspectorDayPlannerHideBackshift:'+person,String(hideBackshift));}catch(e){}render();});
   sec.addEventListener('dp-open',()=>{
    servicesPanel.open=true;
    if(drivers.open)refreshDrivers();
@@ -373,7 +375,7 @@ function build(){
   });
   host.appendChild(sec);
  }
- $('dpDate').value=date;$('dpTitle').textContent=person.toUpperCase()+'’S DAY PLANNER';$('dpSearch').value=query;$('dpWeekFilter').checked=weekFilter;
+ $('dpDate').value=date;$('dpTitle').textContent=person.toUpperCase()+'’S DAY PLANNER';$('dpSearch').value=query;$('dpWeekFilter').checked=weekFilter;const backshiftButton=$('dpBackshiftFilter');backshiftButton.textContent=hideBackshift?'Show backshift services':'Hide backshift services';backshiftButton.setAttribute('aria-pressed',String(hideBackshift));backshiftButton.classList.toggle('primary',hideBackshift);
 }
 function serviceText(){
  const all=services(),today=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric'});
@@ -409,7 +411,7 @@ async function copyServices(){
 function render(){
  if(!person||!$('michaelDayPlanner'))return;
  $('dpStatus').textContent=status;
- const all=services(),filtered=all.filter(s=>(!weekFilter||!Number.isFinite(s.days)||s.days>=7)&&(!query||(s.code+' '+s.route).toLowerCase().includes(query)));
+ const all=services(),filtered=all.filter(s=>(!hideBackshift||!isBackshift(s,date))&&(!weekFilter||!Number.isFinite(s.days)||s.days>=7)&&(!query||(s.code+' '+s.route).toLowerCase().includes(query)));
  const active=new Set(activeItems().map(p=>p.serviceId));
  $('dpServices').innerHTML=filtered.map(s=>{
   const added=active.has(s.id),url=timesLink(s);
@@ -480,7 +482,7 @@ window.inspectorRouteHubPriorities=function(){
 function visibility(){
  const who=inspector();
  if(!who){if($('michaelDayPlanner')?.classList.contains('active')&&typeof openSection==='function')openSection('home');$('michaelDayPlanner')?.remove();$('dpNavButton')?.remove();person='';return;}
- if(who!==person){$('michaelDayPlanner')?.remove();person=who;date=iso(new Date());followToday=true;query='';try{weekFilter=localStorage.getItem('inspectorDayPlannerWeekFilter:'+who)==='true';}catch(e){weekFilter=false;}status='Loading Google Sheets…';}
+ if(who!==person){$('michaelDayPlanner')?.remove();person=who;date=iso(new Date());followToday=true;query='';try{weekFilter=localStorage.getItem('inspectorDayPlannerWeekFilter:'+who)==='true';}catch(e){weekFilter=false;}try{hideBackshift=localStorage.getItem('inspectorDayPlannerHideBackshift:'+who)==='true';}catch(e){hideBackshift=false;}status='Loading Google Sheets…';}
  if(followToday)date=iso(new Date());
  build();render();if(!requesting){requesting=true;refresh().finally(()=>requesting=false);}
 }
