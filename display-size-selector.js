@@ -102,6 +102,17 @@ function addStyles(){
  @media(min-width:580px){body.display-duo .nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}body.display-duo .machine{padding:12px}body.display-duo #michaelDayPlanner .dpColumns{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
  @media(max-width:579px){body.display-duo #michaelDayPlanner .dpColumns{grid-template-columns:1fr!important}}
  @media(max-width:420px){body.display-duo .grid,body.display-duo .grid2,body.display-duo .nav{grid-template-columns:1fr!important}body.display-duo .machine{padding:6px}body.display-duo .wrap{padding:4px}}
+ /* Compact Duo home only; keep inspection inputs and other layouts unchanged. */
+ body.display-duo .brandHeader{padding:6px!important;gap:7px!important;min-height:0!important}
+ body.display-duo .brandLogo{width:min(180px,45%)!important;max-height:54px!important;object-fit:contain}
+ body.display-duo .brandTitle{font-size:clamp(15px,4vw,23px)!important;line-height:1.1}
+ body.display-duo .brandSub{font-size:11px!important;line-height:1.2}
+ body.display-duo #home .nav{gap:6px!important;margin-top:6px!important;grid-auto-rows:auto!important}
+ body.display-duo #home .nav button{min-height:48px!important;padding:8px 25px 8px 8px!important;font-size:14px!important;line-height:1.15}
+ body.display-duo #home .panel{padding:7px!important;margin-top:6px!important;margin-bottom:6px!important}
+ body.display-duo #home .searchBar{padding:8px!important}
+ @media(max-width:579px){body.display-duo .brandHeader{flex-direction:row!important;display:flex!important;align-items:center!important}body.display-duo #home .nav{grid-template-columns:repeat(2,minmax(0,1fr))!important}body.display-duo #home .nav button{min-height:54px!important;font-size:13px!important}}
+ @media(min-width:580px){body.display-duo #home .nav button{min-height:52px!important;font-size:15px!important}body.display-duo .brandLogo{max-height:48px!important}}
  @media(max-width:1200px){body.display-laptop .nav{grid-template-columns:repeat(3,1fr)!important}}
  @media(max-width:760px){body.display-ipad .nav,body.display-ipad .grid,body.display-ipad .grid2,body.display-laptop .nav,body.display-laptop .grid,body.display-laptop .grid2{grid-template-columns:1fr!important}}
  `;
