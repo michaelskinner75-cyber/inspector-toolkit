@@ -19,7 +19,7 @@ body.hub-ready #hubBoot{opacity:0;pointer-events:none}
 </head>
 <body>
 <div id="hubBoot"><div class="bootCard"><div class="bootTitle">INSPECTOR HUB</div><div class="bootSub">Preparing your tools…</div><div class="bootBar"></div></div></div>
-<iframe id="hubFrame" src="app.html?v=20261209-tolerance-29" title="Inspector Hub" allow="geolocation; camera"></iframe>
+<iframe id="hubFrame" src="app.html?v=20261211-nsa-30" title="Inspector Hub" allow="geolocation; camera"></iframe>
 <iframe id="routeHubFrame" title="Route Hub" allow="geolocation; camera; microphone; fullscreen" allowfullscreen hidden></iframe>
 <script>
 (function(){
@@ -28,7 +28,7 @@ body.hub-ready #hubBoot{opacity:0;pointer-events:none}
  window.openInspectorRouteHub=function(){
   if(opened)return true;
   opened=true;document.body.classList.add('route-hub-open');hub.setAttribute('aria-hidden','true');hub.inert=true;route.hidden=false;
-  route.src='bus-route-satnav/index.html?v=26&embed=hub';
+  route.src='bus-route-satnav/index.html?v=27&embed=hub';
   return true;
  };
  window.routeHubOpenInspection=function(payload){
