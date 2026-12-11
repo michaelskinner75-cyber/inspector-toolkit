@@ -28,7 +28,7 @@ body.hub-ready #hubBoot{opacity:0;pointer-events:none}
  window.openInspectorRouteHub=function(){
   if(opened)return true;
   opened=true;document.body.classList.add('route-hub-open');hub.setAttribute('aria-hidden','true');hub.inert=true;route.hidden=false;
-  route.src='bus-route-satnav/index.html?v=30&embed=hub';
+  route.src='bus-route-satnav/index.html?v=31&embed=hub';
   return true;
  };
  window.routeHubOpenInspection=function(payload){
