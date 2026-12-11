@@ -91,36 +91,16 @@ function michaelSessionExpiry(){
  const expires=Number(localStorage.getItem(MICHAEL_LOGIN_EXPIRY));
  return Number.isFinite(expires)&&expires>0?expires:0;
 }
-function michaelSessionActive(){
- return getInspector()==='M Skinner' && michaelSessionExpiry()>Date.now();
-}
+function michaelSessionActive(){return getInspector()==='M Skinner';}
 function clearMichaelLoginState(){
  if(michaelLoginTimer!==null){clearTimeout(michaelLoginTimer);michaelLoginTimer=null;}
  sessionStorage.removeItem(MICHAEL_LOGIN_SESSION);
  localStorage.removeItem(MICHAEL_LOGIN_EXPIRY);
 }
-function scheduleMichaelLoginExpiry(){
- if(michaelLoginTimer!==null){clearTimeout(michaelLoginTimer);michaelLoginTimer=null;}
- if(!michaelSessionActive())return;
- michaelLoginTimer=setTimeout(checkMichaelLoginExpiry,Math.max(1,michaelSessionExpiry()-Date.now()));
-}
-function checkMichaelLoginExpiry(){
- const name=getInspector();
- if(name==='M Skinner'&&michaelSessionActive()){
-  hideLogin();
-  return;
- }
- if(name!=='M Skinner'&&sessionStorage.getItem(MICHAEL_LOGIN_SESSION)!=='1')return;
- const wasMichael=name==='M Skinner';
- clearMichaelLoginState();
- if(wasMichael)localStorage.removeItem('activeInspector');
- updateLoggedInDisplay();
- showLogin();
- const label=$('loginSelectionText');
- if(wasMichael&&label)label.textContent='Michael Skinner login expired after one hour. Enter your PIN to log in again.';
-}
+function scheduleMichaelLoginExpiry(){if(michaelLoginTimer!==null)clearTimeout(michaelLoginTimer);michaelLoginTimer=null;}
+function checkMichaelLoginExpiry(){}
 function restoreMichaelLogin(){
- if(getInspector()==='M Skinner'&&michaelSessionExpiry()>Date.now()){
+ if(getInspector()==='M Skinner'){
   sessionStorage.setItem(MICHAEL_LOGIN_SESSION,'1');
   hideLogin();
   updateLoggedInDisplay();
@@ -142,7 +122,7 @@ function getInspector(){return localStorage.getItem('activeInspector')||'';}
 function updateLoggedInDisplay(){const el=$('loggedInInspector');if(el)el.textContent=getInspector()||'Not logged in';}
 function updateMichaelPinField(){
  const name=pendingInspector==='Other'?$('loginOtherInspector')?.value:pendingInspector;
- const visible=isMichaelLoginName(name),wrap=$('michaelLoginPinWrap'),pin=$('michaelLoginPin'),err=$('michaelLoginPinError');
+ const visible=false,wrap=$('michaelLoginPinWrap'),pin=$('michaelLoginPin'),err=$('michaelLoginPinError');
  if(wrap)wrap.hidden=!visible;
  if(!visible&&pin)pin.value='';
  if(err)err.hidden=true;
@@ -160,7 +140,7 @@ function selectLoginInspector(name){
   openSection('home');
   return;
  }
- if(isMichaelLoginName(name))$('michaelLoginPin')?.focus();
+
 }
 function showLogin(){
  // Displaying the login screen must not erase an unexpired device session.
@@ -188,19 +168,11 @@ function completeLogin(){
   return;
  }
  const pin=$('michaelLoginPin'),err=$('michaelLoginPinError');
- if(michael&&(!pin||pin.value!=='1111')){
-   if(err)err.hidden=false;
-   if(pin){pin.value='';pin.focus();}
-   return;
- }
+
  const name=michael?'M Skinner':requestedName;
  clearMichaelLoginState();
  localStorage.setItem('activeInspector',name);
- if(michael){
-  localStorage.setItem(MICHAEL_LOGIN_EXPIRY,String(Date.now()+MICHAEL_LOGIN_DURATION));
-  sessionStorage.setItem(MICHAEL_LOGIN_SESSION,'1');
-  scheduleMichaelLoginExpiry();
- }
+
  if(pin)pin.value='';
  if(err)err.hidden=true;
  updateLoggedInDisplay();hideLogin();
