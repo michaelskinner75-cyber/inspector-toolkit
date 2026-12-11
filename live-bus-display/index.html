@@ -158,6 +158,7 @@ function nextDepartureSummary(rows,members,now,loadedAt){
  const member=members.find(s=>s.code===row.stopCode);
  return {service:row.service,destination:row.destination,operatorName:row.operatorName||'',otherOperator:row.otherOperator===true,timingPoint:row.timingPoint===true,timingStatus:row.timingStatus||'unknown',earlySeconds:row.tracked?row.earlySeconds||0:0,scheduled:row.scheduled,expected:row.tracked?row.expected||'':'',stance:member?.stance||'',delay:row.tracked&&Number.isFinite(row.delay)?row.delay:null};
 }
+window.routeHubMiniAutofill=function(){const next=nextDepartureSummary(summaryRows,stop?.members||[],Date.now(),lastDataAt);if(!next||next.otherOperator)return false;const elapsed=(Date.now()-lastDataAt)/1000;const row=summaryRows.find(r=>!r.cancelled&&Number.isFinite(r.sort)&&r.sort>=elapsed-30&&r.service&&r.scheduled);const member=(stop?.members||[stop]).find(s=>s?.code===row?.stopCode);if(!row||!member)return false;openInspection(row,member);return true;};
 function publishSummary(){
  if(!embedded)return;
  window.parent.postMessage({type:'inspector-live-board-summary',stopName:stop?.name||'',distance:Number.isFinite(stop?.dist)?Math.round(stop.dist):null,state:summaryState,updatedAt:lastDataAt,next:nextDepartureSummary(summaryRows,stop?.members||[],Date.now(),lastDataAt)},location.origin);
