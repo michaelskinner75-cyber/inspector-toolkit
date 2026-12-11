@@ -6,7 +6,7 @@ const stageCodes=new Set(['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS']);
 const stage=o=>!!o&&(stageCodes.has(text(o.noc||o.id||o.code||o).toUpperCase())||/\bstagecoach\b/i.test(text(o.name||o)));
 const slugOf=v=>text(v?.service?.url||v?.service?.slug||v?.slug).split('?')[0].split('/').filter(Boolean).at(-1)||'';
 const isStageSlug=s=>/(?:^|-)(?:stagecoach|scfi|ssty|scpe|ssph|scgs|stgs|stws)(?:-|$)/i.test(s);
-const state={buses:false,stops:false,checks:false,priorities:false,hazards:false,deviation:false,reliability:false,stageOnly:false,inspector:false,diversions:false,timingPoints:false};
+const state={buses:true,stops:false,checks:false,priorities:false,hazards:false,deviation:false,reliability:false,stageOnly:false,inspector:false,diversions:false,timingPoints:false};
 const data={buses:[],stops:[],checks:[],priorities:[],hazards:[]},jobs={},due={},errors={},hit=[],details=new Map();
 let deviationPoints=[],deviationStart=0,routeKey='',lastDeviationSample=0,everMatched=false,inspectorSignature='',selectedMarker=null,detailController=null,detailSeq=0,dialogOpen=false;
 const hazardKey='inspectorRouteHubHazardsV1:'+text(localStorage.getItem('activeInspector')||'local').toLowerCase();
