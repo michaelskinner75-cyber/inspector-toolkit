@@ -67,6 +67,16 @@ function marker(ctx,screen,p,label,color,kind,item,w,h,shape='pill'){
  const [x,y]=screen(p);if(x<12||x>w-12||y<12||y>h-12)return;
  ctx.save();ctx.font='bold 11px system-ui';const tw=Math.min(98,Math.max(24,ctx.measureText(label).width+12)),hh=shape==='dot'?22:25;ctx.fillStyle=color;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();if(shape==='dot')ctx.arc(x,y,11,0,Math.PI*2);else if(ctx.roundRect)ctx.roundRect(x-tw/2,y-hh/2,tw,hh,7);else ctx.rect(x-tw/2,y-hh/2,tw,hh);ctx.fill();ctx.stroke();ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y,Math.max(16,tw-6));ctx.restore();hit.push({x,y,r:Math.max(19,tw/2),kind,item});
 }
+function addRouteStopHit(stop,x,y,r=12,rect=null){
+ if(!stop||!Number.isFinite(x)||!Number.isFinite(y))return;
+ hit.push({x,y,r,rect,kind:'routeStop',item:stop});
+}
+function hitAt(x,y){
+ const distance=m=>Math.hypot(m.x-x,m.y-y);
+ // Numbered bubbles are drawn on top, so their exact bounds take priority.
+ const label=hit.slice().reverse().find(m=>m.rect&&x>=m.rect.left&&x<=m.rect.right&&y>=m.rect.top&&y<=m.rect.bottom);
+ return label||hit.filter(m=>!m.rect&&distance(m)<=m.r).sort((a,b)=>distance(a)-distance(b))[0];
+}
 function draw(ctx,screen,w,h){hit.length=0;if(!visible())return;
  if(state.timingPoints&&routeTracking&&route){for(const s of route.stops)if(s.timingPoint&&validPoint(s.p))marker(ctx,screen,s.p,'T','#c62828','timingPoint',s,w,h,'dot');}
  if(state.deviation&&routeTracking){for(const d of deviationPoints)marker(ctx,screen,d.p,'!', '#9b3da2','deviation',d,w,h,'dot');}
@@ -108,13 +118,71 @@ async function busDetails(v,seq){detailAction('Track this bus',()=>trackBus(v));
  try{const controller=new AbortController();detailController=controller;const id=String(v.journey_id);let d=details.get(id);if(!d||now()-d.at>90000){const raw=await request('/api/vehiclejourneys/'+encodeURIComponent(id)+'/details/',controller.signal);d={raw,operator:raw.trip?.operator||raw.operator,at:now()};if(seq===detailSeq)details.set(id,d);}
  if(seq!==detailSeq||controller.signal.aborted)return;const raw=d.raw,op=d.operator;detailAction('Live journey timetable',()=>openTimetable(v,raw));detailAction('Follow service',async()=>{try{await window.routeHubFollowTrip(raw,v);}catch(e){el('layerDetailStatus').textContent=e.message||'Route unavailable';}});vehicleLink(v,raw);const assessment=window.RouteHubTiming.assess(raw,v,now()),tp=assessment.next,report=assessment.report,clock=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(t));if(report){detailLine('Timing-point alert',report.name+' · '+window.RouteHubTiming.earlyLabel(report.seconds)+' early (tracked; verify)');detailLine('Scheduled departure',clock(report.scheduled));detailLine('Tracked departure',clock(report.actual));}if(tp){detailLine('Next timing point',tp.name);detailLine('Due departure',clock(tp.scheduled));if(tp.expected!==null)detailLine('Predicted departure',clock(tp.expected));if(assessment.kind==='early-risk')detailLine('Warning','Predicted early at timing point — not a confirmed offence.');}else if(!report)detailLine('Timing-point evidence','Not verified');detailLine('Operator',op?.name||'Operator not listed');detailLine('Fleet',raw.vehicle?.fleet_code);if(!v.destination)detailLine('Destination',raw.destination||raw.trip?.headsign);const s=nextCall(raw,v);if(s){detailLine('Next stop',s.name);detailLine('Scheduled',s.scheduled);detailLine('Stop type',s.timingPoint?'Timing point':s.timingStatus==='ordinary'?'Ordinary stop':'Not verified');detailAction('View stop departures',()=>showStop(s));if(stage(op))detailAction('Auto-fill inspection',()=>autoFill(v,raw,op));}else detailLine('Next stop','Not verified — choose a stop to auto-fill');queueDraw();
  }catch(e){if(seq===detailSeq)el('layerDetailStatus').textContent='Journey details unavailable.';}}
-function select(m){closeDetails();selectedMarker=m;el('layerDetails').hidden=false;el('layerDetailStatus').textContent='';const s=m.item;el('layerDetailTitle').textContent={bus:'Live bus',stop:'Bus stop',check:'Completed checks',hazard:'Saved road hazard',deviation:'Possible route deviation',timingPoint:'Designated timing point'}[m.kind];if(m.kind==='bus')busDetails(s,detailSeq);if(m.kind==='timingPoint'){detailLine('Stop',s.name);detailLine('Scheduled departure',s.time);detailLine('Rule','Do not depart before the scheduled time.');detailAction('View departures',()=>showStop({code:s.code,name:s.name,p:s.p}));}if(m.kind==='stop'){detailLine('Stop',s.name);detailAction('View departures',()=>showStop(s));}if(m.kind==='check'){detailLine('Location',s.location);detailLine('Checks',s.count);detailLine('Most recent',s.latest);detailLine('Service',s.service);}if(m.kind==='hazard'){detailLine('Type',s.type);detailLine('Notes',s.notes);detailLine('Recorded',new Date(s.at).toLocaleString('en-GB'));detailPhoto(s.photo);detailAction('Delete local hazard',()=>{if(confirm('Delete this saved hazard?')){try{saveHazards(hazards().filter(x=>x.id!==s.id));closeDetails();}catch(e){el('layerDetailStatus').textContent=e.message;}}});}if(m.kind==='deviation'){detailLine('Observed',new Date(s.at).toLocaleTimeString('en-GB'));detailLine('Status','Possible deviation from mapped route; verify on site.');}}
+function stopClockSeconds(v){const m=text(v).match(/^(?:(\d+)\s+)?(\d{1,3}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);return m?+ (m[1]||0)*86400+ +m[2]*3600+ +m[3]*60+ +(m[4]||0):NaN;}
+function stopClockLabel(v){return String(Math.floor(v/3600)%24).padStart(2,'0')+':'+String(Math.floor(v/60)%60).padStart(2,'0');}
+function stopDateOffset(date,n){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function stopScheduleRows(trip,code,day){
+ return (trip.times||[]).filter(t=>text(t.stop?.atco_code).toUpperCase()===code.toUpperCase()&&t.pick_up!==false).map(t=>({service:text(trip.service?.line_name),destination:text(trip.headsign)||'Destination not listed',seconds:stopClockSeconds(t.aimed_departure_time||t.aimed_arrival_time),cancelled:['cancelled','canceled','notstopping','skipped'].includes(text(t.call_condition).toLowerCase())})).filter(t=>t.service&&Number.isFinite(t.seconds)&&t.seconds>=day.from&&t.seconds<=day.until).map(t=>({...t,sort:t.seconds-day.from+day.offset}));
+}
+async function stopPages(path,signal,max=2){let rows=[],next=path;for(let i=0;i<max&&next;i++){const v=await request(next,signal);if(Array.isArray(v))return {rows:rows.concat(v),partial:false};rows.push(...(v.results||[]));next=v.next;}return {rows,partial:!!next};}
+async function stopBatch(items,fn,signal){const out=[];for(let i=0;i<items.length&&!signal.aborted;i+=4)out.push(...await Promise.allSettled(items.slice(i,i+4).map(fn)));return out;}
+function stopDetails(s,seq){
+ detailLine('Stop name',s.name||s.code);
+ if(s.number){
+  detailLine('Journey stop',s.number+' of '+(route?.stops.length||'?'));
+  detailLine('Selected service',[selected?.line_name,tripData?.headsign].filter(Boolean).join(' · '));
+  detailLine('Scheduled time for this journey',s.time||'Not available');
+  detailLine('Timing point',s.timingPoint?'Yes':s.timingStatus==='ordinary'?'No':'Not confirmed');
+  if(s.timingPoint)detailLine('Rule','Do not depart before the scheduled time.');
+ }
+ if(!s.code){detailLine('Departures','Stop code not available');return;}
+ detailAction('Open full scheduled / live departures',()=>showStop(s));
+ const link=document.createElement('a');link.href=API+'/stops/'+encodeURIComponent(s.code);link.target='_blank';link.rel='noopener';link.textContent='View stop on BusTimes ↗';link.style.display='block';el('layerDetailBody').append(link);
+ loadStopSummary(s,seq);
+}
+async function loadStopSummary(s,seq){
+ const controller=new AbortController();detailController=controller;const signal=controller.signal,timeout=setTimeout(()=>controller.abort(),18000);
+ const still=()=>seq===detailSeq&&!signal.aborted;
+ const status=el('layerDetailStatus');status.textContent='Loading services and scheduled departures…';
+ try{
+  const result=await stopPages('/api/services/?stops='+encodeURIComponent(s.code),signal);
+  if(!still())return;
+  const services=[...new Map(result.rows.filter(x=>x.id&&x.line_name).map(x=>[String(x.id),x])).values()];
+  const names=[...new Set(services.map(x=>text(x.line_name)))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  detailLine('Services serving this stop',names.join(', ')||'None returned');
+  if(result.partial)detailLine('Services','List may be incomplete');
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value])),seconds=+p.hour*3600+ +p.minute*60+ +p.second,date=localDate();
+  const days=[{date,from:seconds,until:Math.min(86400,seconds+5400),offset:0}];
+  if(seconds+5400>=86400)days.push({date:stopDateOffset(date,1),from:0,until:seconds+5400-86400,offset:86400-seconds});
+  if(seconds<5400)days.push({date:stopDateOffset(date,-1),from:86400+seconds,until:86400+seconds+5400,offset:0});
+  let partial=result.partial||services.length>6;
+  const lists=await stopBatch(days.flatMap(day=>services.slice(0,6).map(service=>({day,service}))),async({day,service})=>{
+   const data=await stopPages('/api/trips/?'+new URLSearchParams({service:service.id,date:day.date}),signal,2);
+   const rows=data.rows.filter(t=>t.id&&stopClockSeconds(t.end)>=day.from&&stopClockSeconds(t.start)<=day.until).sort((a,b)=>stopClockSeconds(a.start)-stopClockSeconds(b.start));
+   if(data.partial||rows.length>6)partial=true;
+   return rows.slice(0,6).map(t=>({id:t.id,day}));
+  },signal);
+  if(!still())return;
+  const jobs=[...new Map(lists.flatMap(x=>{if(x.status!=='fulfilled'){partial=true;return [];}return x.value;}).map(x=>[x.id+'|'+x.day.date,x])).values()];
+  if(jobs.length>24)partial=true;
+  const results=await stopBatch(jobs.slice(0,24),async j=>stopScheduleRows(await request('/api/trips/'+encodeURIComponent(j.id)+'/',signal),s.code,j.day),signal);
+  if(!still())return;
+  const rows=results.flatMap(x=>{if(x.status!=='fulfilled'){partial=true;return [];}return x.value;}).sort((a,b)=>a.sort-b.sort);
+  const header=document.createElement('strong');header.textContent='Upcoming scheduled departures';header.style.display='block';header.style.marginTop='8px';el('layerDetailBody').append(header);
+  for(const d of rows.slice(0,8))detailLine(stopClockLabel(d.seconds),d.service+' · '+d.destination+(d.cancelled?' · Cancelled':''));
+  if(!rows.length)detailLine('Departures','None verified in the next 90 minutes');
+  status.textContent=partial?'Preview may be incomplete · open full departures for more.':'Scheduled times only · open full departures for live estimates.';
+ }catch(e){if(seq===detailSeq)status.textContent='Unable to load stop timetable. Open full departures or BusTimes.';}
+ finally{clearTimeout(timeout);if(seq===detailSeq&&signal.aborted)status.textContent='Stop timetable request ended. Open full departures or try again.';}
+}
+function select(m){closeDetails();selectedMarker=m;el('layerDetails').hidden=false;el('layerDetailStatus').textContent='';const s=m.item;el('layerDetailTitle').textContent={bus:'Live bus',stop:'Bus stop',check:'Completed checks',hazard:'Saved road hazard',deviation:'Possible route deviation',timingPoint:'Designated timing point',routeStop:s.timingPoint?'Designated timing point':'Journey bus stop'}[m.kind];if(m.kind==='bus')busDetails(s,detailSeq);if(['timingPoint','stop','routeStop'].includes(m.kind))stopDetails(s,detailSeq);if(m.kind==='check'){detailLine('Location',s.location);detailLine('Checks',s.count);detailLine('Most recent',s.latest);detailLine('Service',s.service);}if(m.kind==='hazard'){detailLine('Type',s.type);detailLine('Notes',s.notes);detailLine('Recorded',new Date(s.at).toLocaleString('en-GB'));detailPhoto(s.photo);detailAction('Delete local hazard',()=>{if(confirm('Delete this saved hazard?')){try{saveHazards(hazards().filter(x=>x.id!==s.id));closeDetails();}catch(e){el('layerDetailStatus').textContent=e.message;}}});}if(m.kind==='deviation'){detailLine('Observed',new Date(s.at).toLocaleTimeString('en-GB'));detailLine('Status','Possible deviation from mapped route; verify on site.');}}
 function renderInspector(){if(!state.inspector){inspectorSignature='';return;}const box=el('inspectorRows'),reference=gps?.p||currentMapCenter();if(!validPoint(reference))return;const candidates=visibleBuses().map(v=>({v,p:priority(v),d:delayOf(v)})).filter(x=>x.p&&(x.p.planned||x.p.flag!=='RECENT')||isReliabilityIssue(x.v)).sort((a,b)=>Number(!!b.p?.highImportance)-Number(!!a.p?.highImportance)||Number(!!b.p?.planned)-Number(!!a.p?.planned)||dist(reference,a.v.coordinates)-dist(reference,b.v.coordinates)).slice(0,5);
  const signature=candidates.map(x=>[x.v.journey_id,x.v.datetime,x.p?.flag,x.p?.planned,x.p?.highImportance,x.d,timingAssessment(x.v).kind,Math.round(dist(reference,x.v.coordinates)/50)].join('|')).join(';')||'empty';if(signature===inspectorSignature)return;inspectorSignature=signature;box.replaceChildren();for(const x of candidates){const b=document.createElement('button');b.type='button';b.textContent=[text(x.v.service?.line_name)||'Bus',x.p?.highImportance?'High importance':x.p?.flag,trackingLabel(x.v),Math.round(dist(reference,x.v.coordinates))+' m'].filter(Boolean).join(' · ');b.onclick=()=>select({kind:'bus',item:x.v});box.append(b);}if(!candidates.length)box.textContent='No verified nearby opportunities.';
 }
 function pause(){for(const k of Object.keys(jobs)){abort(k);delete due[k];}detailController?.abort();closeDetails();}
 function resetDeviation(){deviationPoints=[];deviationStart=0;everMatched=false;routeKey='';lastDeviationSample=0;}
 function reset(){closeTimetable();stopTracking();pause();for(const k of Object.keys(data))if(k!=='hazards')data[k]=[];for(const k of Object.keys(due))delete due[k];details.clear();resetDeviation();lastCenter=null;}
-function init(){data.hazards=hazards();for(const k of Object.keys(state)){const input=el('layer-'+k);if(input)input.onchange=()=>{state[k]=input.checked;if(k==='inspector'||k==='stageOnly'){delete due.buses;abort('buses');}sync();};}el('layerToggle').onclick=()=>{el('layerSheet').hidden=!el('layerSheet').hidden;renderStatus();};el('closeLayers').onclick=()=>{el('layerSheet').hidden=true;};el('layerRange').onchange=()=>{clearLayer('checks');tick();};el('addHazard').onclick=addHazard;el('saveHazard').onclick=saveHazard;el('cancelHazard').onclick=()=>el('hazardForm').hidden=true;el('closeLayerDetails').onclick=closeDetails;el('closeInspectorPanel').onclick=()=>{state.inspector=false;sync();};el('map').addEventListener('click',e=>{if(mapGestureActive||Date.now()<suppressMapClickUntil)return;const r=el('map').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,m=hit.slice().reverse().find(m=>Math.hypot(m.x-x,m.y-y)<=m.r);if(m)select(m);});document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else tick();});setInterval(()=>{if(!visible()){if(Object.keys(jobs).length)pause();return;}tick();refreshTimetable();},3000);sync();}
-window.routeHubLayers={draw,tick,pause,reset,resetDeviation,init,trackedCenter,stopTracking,closeDetails};
+function init(){data.hazards=hazards();for(const k of Object.keys(state)){const input=el('layer-'+k);if(input)input.onchange=()=>{state[k]=input.checked;if(k==='inspector'||k==='stageOnly'){delete due.buses;abort('buses');}sync();};}el('layerToggle').onclick=()=>{el('layerSheet').hidden=!el('layerSheet').hidden;renderStatus();};el('closeLayers').onclick=()=>{el('layerSheet').hidden=true;};el('layerRange').onchange=()=>{clearLayer('checks');tick();};el('addHazard').onclick=addHazard;el('saveHazard').onclick=saveHazard;el('cancelHazard').onclick=()=>el('hazardForm').hidden=true;el('closeLayerDetails').onclick=closeDetails;el('closeInspectorPanel').onclick=()=>{state.inspector=false;sync();};el('map').addEventListener('click',e=>{if(mapGestureActive||Date.now()<suppressMapClickUntil)return;const r=el('map').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,m=hitAt(x,y);if(m)select(m);});document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else tick();});setInterval(()=>{if(!visible()){if(Object.keys(jobs).length)pause();return;}tick();refreshTimetable();},3000);sync();}
+window.routeHubLayers={draw,addRouteStopHit,tick,pause,reset,resetDeviation,init,trackedCenter,stopTracking,closeDetails,selectRouteStop:s=>select({kind:'routeStop',item:s})};
 })();
