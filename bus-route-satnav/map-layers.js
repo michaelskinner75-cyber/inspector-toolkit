@@ -68,7 +68,7 @@ function marker(ctx,screen,p,label,color,kind,item,w,h,shape='pill'){
  ctx.save();ctx.font='bold 11px system-ui';const tw=Math.min(98,Math.max(24,ctx.measureText(label).width+12)),hh=shape==='dot'?22:25;ctx.fillStyle=color;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();if(shape==='dot')ctx.arc(x,y,11,0,Math.PI*2);else if(ctx.roundRect)ctx.roundRect(x-tw/2,y-hh/2,tw,hh,7);else ctx.rect(x-tw/2,y-hh/2,tw,hh);ctx.fill();ctx.stroke();ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y,Math.max(16,tw-6));ctx.restore();hit.push({x,y,r:Math.max(19,tw/2),kind,item});
 }
 function draw(ctx,screen,w,h){hit.length=0;if(!visible())return;
- if(state.timingPoints&&routeTracking&&route){for(const s of route.stops)if(s.timingPoint&&validPoint(s.p))marker(ctx,screen,s.p,'T','#6345b7','timingPoint',s,w,h,'dot');}
+ if(state.timingPoints&&routeTracking&&route){for(const s of route.stops)if(s.timingPoint&&validPoint(s.p))marker(ctx,screen,s.p,'T','#c62828','timingPoint',s,w,h,'dot');}
  if(state.deviation&&routeTracking){for(const d of deviationPoints)marker(ctx,screen,d.p,'!', '#9b3da2','deviation',d,w,h,'dot');}
  if(state.stops)for(const s of data.stops)marker(ctx,screen,s.p,'S','#32748d','stop',s,w,h,'dot');
  if(state.checks)for(const s of data.checks)if(validPoint(s.p))marker(ctx,screen,s.p,String(s.count),'#176b55','check',s,w,h,'dot');
