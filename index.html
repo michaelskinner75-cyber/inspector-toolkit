@@ -19,7 +19,7 @@ body.hub-ready #hubBoot{opacity:0;pointer-events:none}
 </head>
 <body>
 <div id="hubBoot"><div class="bootCard"><div class="bootTitle">INSPECTOR HUB</div><div class="bootSub">Preparing your tools…</div><div class="bootBar"></div></div></div>
-<iframe id="hubFrame" src="app.html?v=20261211-nsa-30" title="Inspector Hub" allow="geolocation; camera"></iframe>
+<iframe id="hubFrame" src="app.html?v=20261213-home-stable-31" title="Inspector Hub" allow="geolocation; camera"></iframe>
 <iframe id="routeHubFrame" title="Route Hub" allow="geolocation; camera; microphone; fullscreen" allowfullscreen hidden></iframe>
 <script>
 (function(){
@@ -56,6 +56,7 @@ body.hub-ready #hubBoot{opacity:0;pointer-events:none}
 (function(){
  const s=document.createElement('script');
  s.src='hub-loader.js?v='+Date.now();
+ s.onerror=function(){const sub=document.querySelector('#hubBoot .bootSub');if(sub){sub.textContent='Unable to load the tools. ';const retry=document.createElement('button');retry.type='button';retry.textContent='Retry';retry.onclick=()=>location.reload();sub.appendChild(retry);}};
  document.body.appendChild(s);
 })();
 </script>
