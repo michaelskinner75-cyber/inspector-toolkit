@@ -103,7 +103,7 @@ function matchJourney(detail,vehicle,code,now,date){
   if(when>now+90*minutes)continue;
   const delay=Number.isFinite(expected)?Math.round((expected-scheduled)/minutes):null;
   const timingPoint=window.RouteHubTiming.eligible(t),earlySeconds=Number.isFinite(expected)&&expected<scheduled?Math.round((scheduled-expected)/1000):0;const lateLabel=delay===null?(overdue?'Overdue · approaching':approaching?'Live time unavailable':'Assigned · awaiting live time'):delay>0?delay+' min late':earlySeconds>0?(timingPoint?window.RouteHubTiming.earlyLabel(earlySeconds)+' early · predicted (timing point)':window.RouteHubTiming.earlyLabel(earlySeconds)+' ahead · ordinary/unverified stop'):'On time';
-  out.push({service,destination,timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,detail.operator),fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,delay,earlySeconds,journeyId,date,stopCode:code});
+  out.push({service,destination,timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,detail.operator),fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,delay,earlySeconds,journeyId,date,stopCode:code,trackingPosition:freshPosition&&journeyId&&Array.isArray(xy)&&xy.length===2&&xy.every(Number.isFinite)?{journey_id:journeyId,coordinates:xy.slice(),datetime:position.datetime,service:{id:vehicle.service?.id||trip.service?.id,line_name:service},destination}:null});
  }
  return out;
 }
@@ -156,7 +156,7 @@ function nextDepartureSummary(rows,members,now,loadedAt){
  const row=rows.find(r=>!r.cancelled&&Number.isFinite(r.sort)&&r.sort>=elapsed-30&&r.service&&r.scheduled);
  if(!row)return null;
  const member=members.find(s=>s.code===row.stopCode);
- return {service:row.service,destination:row.destination,operatorName:row.operatorName||'',otherOperator:row.otherOperator===true,timingPoint:row.timingPoint===true,timingStatus:row.timingStatus||'unknown',earlySeconds:row.tracked?row.earlySeconds||0:0,scheduled:row.scheduled,expected:row.tracked?row.expected||'':'',stance:member?.stance||'',delay:row.tracked&&Number.isFinite(row.delay)?row.delay:null};
+ return {service:row.service,destination:row.destination,operatorName:row.operatorName||'',otherOperator:row.otherOperator===true,timingPoint:row.timingPoint===true,timingStatus:row.timingStatus||'unknown',earlySeconds:row.tracked?row.earlySeconds||0:0,scheduled:row.scheduled,expected:row.tracked?row.expected||'':'',stance:member?.stance||'',delay:row.tracked&&Number.isFinite(row.delay)?row.delay:null,trackingPosition:row.tracked&&row.trackingPosition&&Date.parse(row.trackingPosition.datetime)>=now-180000&&Date.parse(row.trackingPosition.datetime)<=now+60000?row.trackingPosition:null};
 }
 window.routeHubMiniAutofill=function(){const next=nextDepartureSummary(summaryRows,stop?.members||[],Date.now(),lastDataAt);if(!next||next.otherOperator)return false;const elapsed=(Date.now()-lastDataAt)/1000;const row=summaryRows.find(r=>!r.cancelled&&Number.isFinite(r.sort)&&r.sort>=elapsed-30&&r.service&&r.scheduled);const member=(stop?.members||[stop]).find(s=>s?.code===row?.stopCode);if(!row||!member)return false;openInspection(row,member);return true;};
 function publishSummary(){
