@@ -3,6 +3,8 @@
 const el=id=>document.getElementById(id);
 const API='https://bustimes.org';
 const cache=new Map();
+const stagecoachCodes=new Set(['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS']);
+function stage(o){return Array.isArray(o)?o.length>0&&o.every(stage):!!o&&(stagecoachCodes.has(String(o.noc||o.id||o.code||o).trim().toUpperCase())||/\bstagecoach\b/i.test(String(o.name||o)));}
 const tidy=v=>String(v??'').replace(/\s+/g,' ').trim();
 const dist=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
 const local=ms=>Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));
@@ -49,7 +51,7 @@ async function nearestStop(p){
 }
 function basicSnapshot(stop,ms){
  const when=stamp(ms);
- return {code:stop.code,name:stop.name,direction:stop.direction,distance:Math.round(stop.dist),services:stop.services||[],departures:[],date:when.date,time:when.label,source:'BusTimes',scheduleStatus:'Schedule not checked'};
+ return {code:stop.code,name:stop.name,direction:stop.direction,distance:Math.round(stop.dist),services:[],departures:[],date:when.date,time:when.label,source:'BusTimes',scheduleStatus:'Schedule not checked'};
 }
 async function pages(path,max=2){
  let rows=[],next=path;
@@ -64,7 +66,7 @@ function candidates(trips,from){
  return trips.filter(t=>{const a=seconds(t.start),b=seconds(t.end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=from&&a<=from+3600;})
  .sort((a,b)=>seconds(a.end)-seconds(b.end)||seconds(a.start)-seconds(b.start));
 }
-function calls(trip,code,from){
+function calls(trip,code,from){if(!stage(trip.operator))return [];
  const service=tidy(trip.service?.line_name),destination=tidy(trip.headsign);
  return (trip.times||[]).filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false&&String(t.call_condition||'').toLowerCase()!=='notstopping')
  .map(t=>({service,destination,seconds:seconds(t.aimed_departure_time||t.aimed_arrival_time)}))
@@ -73,13 +75,11 @@ function calls(trip,code,from){
 async function snapshot(p,ms,known=null){
  const nearest=known||await nearestStop(p),when=stamp(ms),result=basicSnapshot(nearest,ms);
  result.scheduleStatus='Schedule unavailable';
- try{const stop=await request('/api/stops/'+encodeURIComponent(nearest.code)+'/');result.name=tidy(stop.long_name||stop.name||nearest.name);result.services=serviceNames(stop.line_names||nearest.services);}catch(e){/* Keep known map data. */}
- const services=result.services;
+ try{const stop=await request('/api/stops/'+encodeURIComponent(nearest.code)+'/');result.name=tidy(stop.long_name||stop.name||nearest.name);}catch(e){/* Keep known map data. */}
  if(!result.name)throw Error('Stop name unavailable.');
- if(!services.length)return result;
  try{
   const list=await pages('/api/services/?'+new URLSearchParams({stops:nearest.code}),2);
-  const selected=list.rows.filter(x=>x.id&&services.includes(tidy(x.line_name))).slice(0,4);
+  const stageServices=list.rows.filter(x=>x.id&&(!x.operator||stage(x.operator)||Array.isArray(x.operator)&&x.operator.some(stage)));result.services=serviceNames(stageServices.filter(x=>stage(x.operator)||Array.isArray(x.operator)&&x.operator.some(stage)).map(x=>x.line_name));const selected=stageServices.slice(0,4);
   const jobs=await Promise.allSettled(selected.map(async service=>{
    const res=await pages('/api/trips/?'+new URLSearchParams({service:service.id,date:when.date}),2);
    return {service,trips:candidates(res.rows,when.seconds).slice(0,3)};
