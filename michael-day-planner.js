@@ -8,7 +8,7 @@ let person='',date='',data={},pending=[],status='Loading shared plans...',query=
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function inspector(){
  let name='';try{name=typeof getInspector==='function'?getInspector():localStorage.getItem('activeInspector')||'';}catch(e){}
- name=str(name);if(/^(?:m\.?\s*skinner|michael\s+skinner)$/i.test(name)&&Number(localStorage.getItem('michaelLoginExpiresAt')||0)>Date.now())return'Michael';
+ name=str(name);if(/^(?:m\.?\s*skinner|michael\s+skinner)$/i.test(name))return'Michael';
  if(/^(?:a\.?|ali|alan)\s+duncan$/i.test(name))return 'Ali';
  return /^(?:drew(?:\s+fairbairn)?|a\.?\s*fairbairn|ali\s+fairbairn)$/i.test(name)?'Drew':'';
 }
