@@ -57,8 +57,8 @@ function departureOperator(...sources){
  return {operatorName:'',operatorCode:'',otherOperator:true};
 }
 function compatibleOperators(a,b){
- if(!a.operatorName||!b.operatorName)return true;
  if(a.operatorCode&&b.operatorCode)return a.operatorCode===b.operatorCode;
+ if(!a.operatorName||!b.operatorName)return true;
  return clean(a.operatorName).toLowerCase()===clean(b.operatorName).toLowerCase();
 }
 function matchJourney(detail,vehicle,code,now,date){
@@ -238,7 +238,7 @@ async function stationTimetable(codes,when){
   if(data)timetableCache=data;
  }
  if(!data||Date.now()-Date.parse(data.generated)>30*3600000)return null;
- const expectedDays=[adjacentDate(when.date,-1),when.date,adjacentDate(when.date,1)];
+ const expectedDays=[...new Set([london(Date.now()-scheduleBehind*1000).date,when.date,london(Date.now()+scheduleAhead*1000).date])];
  if(!expectedDays.every(d=>Array.isArray(data.dates)&&data.dates.includes(d)))return null;
  if(!codes.every(code=>Array.isArray(data.stops[code])))return null;
  const now=Date.now(),rows=codes.flatMap(code=>data.stops[code].flatMap(t=>{
@@ -344,6 +344,7 @@ function destinationKey(value){return clean(value).toLowerCase().replace(/\b(?:b
 function sameSlot(a,b){return a.stopCode===b.stopCode&&serviceKey(a.service)===serviceKey(b.service)&&plannedKey(a)===plannedKey(b)&&compatibleOperators(a,b);}
 function sameDestination(a,b){const x=destinationKey(a.destination),y=destinationKey(b.destination);return !!x&&x===y;}
 function rowKey(r){return [r.stopCode,r.tripId||[serviceKey(r.service),destinationKey(r.destination),r.operatorCode||r.operatorName].join('|'),plannedKey(r)].join('|');}
+function sameDisplayedCall(a,b){return sameSlot(a,b)&&sameDestination(a,b)&&!!(a.operatorCode||a.operatorName)&&!!(b.operatorCode||b.operatorName);}
 function dedupeRows(rows){const result=new Map();for(const r of rows){const key=rowKey(r),old=result.get(key);if(!old||r.trackingPosition&&!old.trackingPosition||r.expected&&!old.expected)result.set(key,r);}return [...result.values()];}
 function buildBoard(scheduled,tracked,now,station){
  const confirmed=recentByStation.get(station)||new Map();
@@ -359,7 +360,7 @@ function buildBoard(scheduled,tracked,now,station){
  const history=[...confirmed.values()].sort((a,b)=>b.actualDeparture-a.actualDeparture);
  const unconfirmed=scheduled.filter(r=>r.sort<0&&!r.cancelled&&!confirmed.has(rowKey(r))&&!activeKeys.has(rowKey(r))).sort((a,b)=>b.sort-a.sort);
  // Use confirmed actual departures first. If fewer than three are available, label timetable-only rows explicitly.
- const used=new Set(history.map(rowKey));for(const r of unconfirmed){const key=rowKey(r);if(!used.has(key)){history.push({...r,departed:true,unconfirmed:true});used.add(key);}}
+ const used=new Set(history.map(rowKey));for(const r of unconfirmed){const key=rowKey(r);if(!used.has(key)&&!history.some(x=>sameDisplayedCall(x,r))&&!active.some(x=>sameDisplayedCall(x,r))){history.push({...r,departed:true,unconfirmed:true});used.add(key);}}
  return {history,active};
 }
 function combine(scheduled,tracked,now){
@@ -370,11 +371,11 @@ function combine(scheduled,tracked,now){
   let chosen=candidates.find(({s})=>s.tripId&&t.tripId&&s.tripId===t.tripId);
   if(!chosen){const aliases=candidates.filter(({s})=>sameDestination(s,t));if(aliases.length===1)chosen=aliases[0];}
   if(!chosen&&candidates.length===1&&(!candidates[0].s.tripId||!t.tripId))chosen=candidates[0];
-  if(chosen)used.add(chosen.i);
+  if(chosen){used.add(chosen.i);for(let i=0;i<scheduled.length;i++)if(!scheduled[i].cancelled&&sameDisplayedCall(scheduled[i],chosen.s))used.add(i);}
   const base=chosen?.s||{},op=!t.operatorName&&base.operatorName?{operatorName:base.operatorName,operatorCode:base.operatorCode,otherOperator:base.otherOperator}:{};
   result.push({...base,...t,...op,sort:Math.max(0,(t.when-now)/1000),tracked:true});
  }
- for(let i=0;i<scheduled.length;i++)if(!used.has(i))result.push(scheduled[i]);
+ for(let i=0;i<scheduled.length;i++)if(!used.has(i)){result.push(scheduled[i]);for(let j=i+1;j<scheduled.length;j++)if(scheduled[i].cancelled===scheduled[j].cancelled&&sameDisplayedCall(scheduled[i],scheduled[j]))used.add(j);}
  return dedupeRows(result).sort((a,b)=>a.sort-b.sort);
 }
 function openInspection(r,s){
