@@ -1,6 +1,6 @@
 {
-  "name": "Park & Ride Departures",
-  "short_name": "P&R Departures",
+  "name": "Michael’s Bus Times",
+  "short_name": "Michael’s Bus Times",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
