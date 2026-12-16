@@ -67,7 +67,7 @@ function matchJourney(detail,vehicle,code,now,date){
  const service=clean(trip.service?.line_name||vehicle.service?.line_name||detail.route_name);
  const destination=clean(trip.headsign||detail.destination||vehicle.destination)||'Destination not listed';
  if(!routeOK(service)||!destination)return [];
- const fleet=fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code);
+ const fleet=fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code||vehicle.vehicle?.fleet_code);
  const out=[],minutes=60000;
  const journeyId=String(vehicle.journey_id||detail.id||'');
  const live=Array.isArray(detail.live)?detail.live.find(v=>String(v.journey_id)===journeyId):null;
@@ -126,14 +126,14 @@ function matchJourney(detail,vehicle,code,now,date){
   if(when>now+90*minutes)continue;
   const delay=Number.isFinite(expected)?Math.round((expected-scheduled)/minutes):null;
   const timingPoint=window.RouteHubTiming.eligible(t),earlySeconds=Number.isFinite(expected)&&expected<scheduled?Math.round((scheduled-expected)/1000):0;const lateLabel=delay===null?('Live vehicle · ETA unavailable'):delay>0?delay+' min late':earlySeconds>0?(timingPoint?window.RouteHubTiming.earlyLabel(earlySeconds)+' early · predicted':window.RouteHubTiming.earlyLabel(earlySeconds)+' ahead · predicted'):'On time';
-  out.push({service,destination,timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),expected:timeLabel(expected),when,lateLabel,delay,earlySeconds,journeyId,date,stopCode:code,trackingPosition:freshPosition&&journeyId&&Array.isArray(xy)&&xy.length===2&&xy.every(Number.isFinite)?{journey_id:journeyId,coordinates:xy.slice(),datetime:position.datetime,service:{id:vehicle.service?.id||trip.service?.id,line_name:service},operator:trip.operator||detail.operator,destination}:null});
+  out.push({service,destination,timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),plannedMs:scheduled,expected:timeLabel(expected),when,lateLabel,delay,earlySeconds,journeyId,date,stopCode:code,trackingPosition:freshPosition&&journeyId&&Array.isArray(xy)&&xy.length===2&&xy.every(Number.isFinite)?{journey_id:journeyId,coordinates:xy.slice(),datetime:position.datetime,service:{id:vehicle.service?.id||trip.service?.id,line_name:service},operator:trip.operator||detail.operator,destination}:null});
  }
  return out;
 }
 
 function parseSeconds(v){const m=String(v??'').match(/^(?:(\d+)\s+)?(\d{1,3}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);return m?+ (m[1]||0)*86400+ +m[2]*3600+ +m[3]*60+ +(m[4]||0):NaN;}
 function clockSeconds(s){return String(Math.floor(s/3600)%24).padStart(2,'0')+':'+String(Math.floor(s/60)%60).padStart(2,'0');}
-function scheduledCalls(trip,code,from,until,date){return (trip.times||[]).filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false).map(t=>({service:clean(trip.service?.line_name),timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,trip.service?.operator),destination:clean(trip.headsign)||'Destination not listed',seconds:parseSeconds(t.aimed_departure_time||t.aimed_arrival_time),actualDeparture:departureTime(t.actual_departure_time,date),cancelled:['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase()),tripId:String(trip.id||''),date,stopCode:code})).filter(t=>t.service&&Number.isFinite(t.seconds)&&t.seconds>=from&&t.seconds<=until).map(t=>({...t,scheduled:clockSeconds(t.seconds),sort:t.seconds-from}));}
+function scheduledCalls(trip,code,from,until,date){return (trip.times||[]).filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false).map(t=>({service:clean(trip.service?.line_name),timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,trip.service?.operator),destination:clean(trip.headsign)||'Destination not listed',seconds:parseSeconds(t.aimed_departure_time||t.aimed_arrival_time),plannedMs:departureTime(t.aimed_departure_time||t.aimed_arrival_time,date),actualDeparture:departureTime(t.actual_departure_time,date),cancelled:['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase()),tripId:String(trip.id||''),date,stopCode:code})).filter(t=>t.service&&Number.isFinite(t.seconds)&&t.seconds>=from&&t.seconds<=until).map(t=>({...t,scheduled:timeLabel(t.plannedMs)||clockSeconds(t.seconds),sort:t.seconds-from}));}
 function adjacentDate(date,offset){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 
 const knownStations=[
@@ -221,21 +221,51 @@ function showMap(row,member){
 async function getServices(code){const data=await pages('/api/services/?stops='+encodeURIComponent(code),5,300000);return {rows:data.rows.filter(s=>s.id),partial:data.partial};}
 // Cover infrequent services as well as frequent routes; keep the request budget fair.
 const scheduleAhead=10800,scheduleBehind=5400;
+const publishedTimetable='https://raw.githubusercontent.com/michaelskinner75-cyber/inspector-toolkit/main/park-ride-departures/timetable.json';
+let timetableCache=null;
+async function stationTimetable(codes,when){
+ let data=timetableCache;
+ if(!data||Date.now()-data.loadedAt>240000){
+  const sources=[new URL('./timetable.json',location.href).href,publishedTimetable];
+  for(const url of sources){try{
+   const c=new AbortController(),timer=setTimeout(()=>c.abort(),6500);
+   let response;try{response=await fetch(url,{signal:c.signal,cache:'no-store',credentials:'omit'});if(!response.ok)continue;response=await response.json();}finally{clearTimeout(timer);}
+   const age=Date.now()-Date.parse(response.generated);
+   if(response.version!==1||!Number.isFinite(age)||age< -60000||age>30*3600000||!response.stops)continue;
+   if(!data||Date.parse(response.generated)>Date.parse(data.generated))data={...response,loadedAt:Date.now()};
+   if(age<8*3600000)break;
+  }catch(e){}}
+  if(data)timetableCache=data;
+ }
+ if(!data||Date.now()-Date.parse(data.generated)>30*3600000)return null;
+ const expectedDays=[adjacentDate(when.date,-1),when.date,adjacentDate(when.date,1)];
+ if(!expectedDays.every(d=>Array.isArray(data.dates)&&data.dates.includes(d)))return null;
+ if(!codes.every(code=>Array.isArray(data.stops[code])))return null;
+ const now=Date.now(),rows=codes.flatMap(code=>data.stops[code].flatMap(t=>{
+  const plannedMs=Date.parse(t.aimed),service=clean(t.service);
+  if(!service||!Number.isFinite(plannedMs)||plannedMs<now-scheduleBehind*1000||plannedMs>now+scheduleAhead*1000)return [];
+  const date=london(plannedMs).date;
+  return [{service,destination:clean(t.destination)||'Destination not listed',...departureOperator(t.operator),tripId:String(t.trip_id||''),stopTimeId:String(t.id||''),date,stopCode:code,scheduled:timeLabel(plannedMs),plannedMs,sort:(plannedMs-now)/1000,timingStatus:'unknown',timingPoint:false}];
+ }));
+ return {rows,incomplete:false,at:now,date:when.date,baseSeconds:london(now).seconds,published:true};
+}
 async function getSchedule(codes,services,when){
+ const published=await stationTimetable(codes,when);
+ if(published)return published;
  const from=Math.max(0,when.seconds-scheduleBehind);
  const days=[{date:when.date,from,until:Math.min(86400,when.seconds+scheduleAhead),offset:from-when.seconds}];
  if(when.seconds+scheduleAhead>=86400)days.push({date:adjacentDate(when.date,1),from:0,until:when.seconds+scheduleAhead-86400,offset:86400-when.seconds});
  if(when.seconds<scheduleBehind)days.push({date:adjacentDate(when.date,-1),from:86400+when.seconds-scheduleBehind,until:86400,offset:-scheduleBehind});
- const grouped=codes.length>1,serviceLimit=grouped?100:12,tripLimit=grouped?300:60;
+ const grouped=codes.length>1,serviceLimit=grouped?160:24,tripLimit=grouped?600:100;
  let incomplete=services.partial||services.rows.length>serviceLimit;
  const chosen=[...services.rows].sort((a,b)=>Number(b.slug==='x56-perth-halbeath-park-ride-via-kinross')-Number(a.slug==='x56-perth-halbeath-park-ride-via-kinross')).slice(0,serviceLimit);
  const jobs=days.flatMap(day=>chosen.map(service=>({day,service})));
  const lists=await batch(jobs,async({day,service})=>{
-  const r=await pages('/api/trips/?'+new URLSearchParams({service:service.id,date:day.date}),5,300000);
+  const r=await pages('/api/trips/?'+new URLSearchParams({service:service.id,date:day.date}),12,300000);
   if(r.partial)incomplete=true;
-  const relevant=r.rows.filter(t=>{const a=parseSeconds(t.start),b=parseSeconds(t.end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=day.from&&a<=day.until;}).sort((a,b)=>Math.abs(parseSeconds(a.start)+day.offset-day.from)-Math.abs(parseSeconds(b.start)+day.offset-day.from));
-  if(relevant.length>40)incomplete=true;
-  return relevant.slice(0,40).map(t=>({id:t.id,day}));
+  const relevant=r.rows.filter(t=>{const a=parseSeconds(t.start),b=parseSeconds(t.end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=day.from&&a<=day.until;}).sort((a,b)=>{const target=day.from-day.offset;const dist=t=>Math.max(parseSeconds(t.start)-target,target-parseSeconds(t.end),0);return dist(a)-dist(b)||parseSeconds(a.start)-parseSeconds(b.start);});
+  if(relevant.length>100)incomplete=true;
+  return relevant.slice(0,100).map(t=>({id:t.id,day}));
  });
  const queues=[],seen=new Set(),all=[];
  for(const r of lists){if(r.status!=='fulfilled'){incomplete=true;continue;}queues.push(r.value);}
@@ -250,11 +280,11 @@ async function getSchedule(codes,services,when){
 function mapMatchedCalls(v,snapshot,now){
  const stamp=Date.parse(v.datetime||'');
  if(!v.trip_id||!v.date||!Number.isFinite(stamp)||stamp<now-180000||stamp>now+60000||!Array.isArray(v.coordinates)||v.coordinates.length!==2||!v.coordinates.every(Number.isFinite))return [];
- const matches=(snapshot?.rows||[]).filter(r=>!r.cancelled&&r.tripId===String(v.trip_id)&&r.date===v.date);
+ const matches=(snapshot?.rows||[]).filter(r=>!r.cancelled&&r.tripId===String(v.trip_id)&&(r.date===v.date||r.date===adjacentDate(v.date,1)));
  const ref=x=>clean(typeof x==='string'?x:x?.atco_code||x?.stop?.atco_code||x?.stop_ref).toUpperCase();
  const next=ref(v.progress?.next_stop||v.stops?.[1]),prev=ref(v.progress?.prev_stop||v.stops?.[0]);
  return matches.flatMap(r=>{
-  const scheduled=departureTime(r.scheduled,r.date);
+  const scheduled=r.plannedMs||departureTime(r.scheduled,r.date);
   if(!Number.isFinite(scheduled)||scheduled<now-30000||scheduled>now+5400000||prev===r.stopCode||matches.filter(x=>x.stopCode===r.stopCode).length!==1||Number.isFinite(r.actualDeparture)&&r.actualDeparture<=now)return [];
   const raw=v.delay,delta=raw!=null&&raw!==''?Number(raw):NaN;
   const projected=next===r.stopCode&&Number.isFinite(delta)?scheduled+delta*1000:NaN;
@@ -305,11 +335,16 @@ function actualCalls(trip,detail,vehicle,code,date,now){
  return trip.times.filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false&&!['notstopping','cancelled','canceled','skipped'].includes(clean(t.call_condition).toLowerCase())).flatMap(t=>{
  const actualDeparture=departureTime(t.actual_departure_time,date),planned=departureTime(t.aimed_departure_time||t.aimed_arrival_time,date);
  if(!Number.isFinite(actualDeparture)||actualDeparture>now||actualDeparture<now-5400000||!Number.isFinite(planned))return [];
- return [{service,destination:clean(trip.headsign||detail.destination||vehicle.destination)||'Destination not listed',...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code),scheduled:timeLabel(planned),actualDeparture,tripId:id,date,stopCode:code,departed:true}];
+ return [{service,destination:clean(trip.headsign||detail.destination||vehicle.destination)||'Destination not listed',...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code),scheduled:timeLabel(planned),plannedMs:planned,actualDeparture,tripId:id,date,stopCode:code,departed:true}];
  });
 }
 const recentByStation=new Map();
-function rowKey(r){return [r.date,r.stopCode,r.tripId||[r.service,r.destination,r.operatorCode||r.operatorName].join('|'),r.scheduled].join('|');}
+function plannedKey(r){const ms=r.plannedMs||departureTime(r.scheduled,r.date);return Number.isFinite(ms)?Math.floor(ms/60000):r.date+'|'+r.scheduled;}
+function destinationKey(value){return clean(value).toLowerCase().replace(/\b(?:bus|coach)\s+station\b|\b(?:bus|coach)\s+terminal\b|\bstance\s+[a-z0-9]+\b/g,'').replace(/\b(?:p\s*&\s*r|p\s*\+\s*r|p\s*and\s*r)\b/g,'park and ride').replace(/[^a-z0-9]+/g,' ').trim();}
+function sameSlot(a,b){return a.stopCode===b.stopCode&&serviceKey(a.service)===serviceKey(b.service)&&plannedKey(a)===plannedKey(b)&&compatibleOperators(a,b);}
+function sameDestination(a,b){const x=destinationKey(a.destination),y=destinationKey(b.destination);return !!x&&x===y;}
+function rowKey(r){return [r.stopCode,r.tripId||[serviceKey(r.service),destinationKey(r.destination),r.operatorCode||r.operatorName].join('|'),plannedKey(r)].join('|');}
+function dedupeRows(rows){const result=new Map();for(const r of rows){const key=rowKey(r),old=result.get(key);if(!old||r.trackingPosition&&!old.trackingPosition||r.expected&&!old.expected)result.set(key,r);}return [...result.values()];}
 function buildBoard(scheduled,tracked,now,station){
  const confirmed=recentByStation.get(station)||new Map();
  for(const r of [...scheduled,...tracked]){
@@ -327,7 +362,21 @@ function buildBoard(scheduled,tracked,now,station){
  const used=new Set(history.map(rowKey));for(const r of unconfirmed){const key=rowKey(r);if(!used.has(key)){history.push({...r,departed:true,unconfirmed:true});used.add(key);}}
  return {history,active};
 }
-function combine(scheduled,tracked,now){const used=new Set(),result=[];for(const t of tracked){const i=scheduled.findIndex((s,i)=>!used.has(i)&&!s.cancelled&&s.stopCode===t.stopCode&&s.scheduled===t.scheduled&&s.date===t.date&&((s.tripId&&t.tripId)?s.tripId===t.tripId:s.service===t.service&&compatibleOperators(s,t)&&clean(s.destination).toLowerCase()===clean(t.destination).toLowerCase()));if(i>=0)used.add(i);const exact=i>=0&&scheduled[i].tripId&&scheduled[i].tripId===t.tripId,op=!t.operatorName&&exact?{operatorName:scheduled[i].operatorName||'',operatorCode:scheduled[i].operatorCode||'',otherOperator:scheduled[i].otherOperator===true}:{};result.push({...t,...op,sort:Math.max(0,(t.when-now)/1000),tracked:true});}for(let i=0;i<scheduled.length;i++)if(!used.has(i))result.push(scheduled[i]);return result.sort((a,b)=>a.sort-b.sort);}
+function combine(scheduled,tracked,now){
+ scheduled=dedupeRows(scheduled);tracked=dedupeRows(tracked);
+ const used=new Set(),result=[];
+ for(const t of tracked){
+  const candidates=scheduled.map((s,i)=>({s,i})).filter(({s,i})=>!used.has(i)&&!s.cancelled&&sameSlot(s,t));
+  let chosen=candidates.find(({s})=>s.tripId&&t.tripId&&s.tripId===t.tripId);
+  if(!chosen){const aliases=candidates.filter(({s})=>sameDestination(s,t));if(aliases.length===1)chosen=aliases[0];}
+  if(!chosen&&candidates.length===1&&(!candidates[0].s.tripId||!t.tripId))chosen=candidates[0];
+  if(chosen)used.add(chosen.i);
+  const base=chosen?.s||{},op=!t.operatorName&&base.operatorName?{operatorName:base.operatorName,operatorCode:base.operatorCode,otherOperator:base.otherOperator}:{};
+  result.push({...base,...t,...op,sort:Math.max(0,(t.when-now)/1000),tracked:true});
+ }
+ for(let i=0;i<scheduled.length;i++)if(!used.has(i))result.push(scheduled[i]);
+ return dedupeRows(result).sort((a,b)=>a.sort-b.sort);
+}
 function openInspection(r,s){
  if(!s||r.cancelled||!stageDeparture(r))return;
  if(!lastDataAt||Date.now()-lastDataAt>180000){status('Departure information may be stale. Refresh before auto-filling.');return;}
@@ -351,7 +400,7 @@ async function refresh(){if(!stop)return;if(loading){pending=true;return;}loadin
   if(token!==generation)return;stop=stationStops(seed,nearby);
  }else if(!stop.groupKey)stop={...seed,members:[{...seed,stance:''}]};
  const members=stop.members||[seed],codes=members.map(s=>s.code);
- if(!serviceInfo){
+ if(!serviceInfo||serviceInfo.partial&&Date.now()-serviceInfo.at>60000){
   const results=await batch(members,async s=>{const [a,b]=await Promise.allSettled([s.code===code?Promise.resolve(info):json('/api/stops/'+encodeURIComponent(s.code)+'/',300000),getServices(s.code)]);return {s,info:a.status==='fulfilled'?a.value:null,services:b.status==='fulfilled'?b.value:null};});
   if(token!==generation)return;const serviceMap=new Map(),lines=new Set();let partial=false;
   for(const result of results){if(result.status!=='fulfilled'){partial=true;continue;}const x=result.value;if(x.info){x.s.name=clean(x.info.long_name||x.info.name)||x.s.name;x.s.coords=x.info.location||x.s.coords;for(const l of x.info.line_names||[])lines.add(l);}else partial=true;if(x.services){partial=partial||x.services.partial;for(const s of x.services.rows)serviceMap.set(String(s.id),s);}else partial=true;}
@@ -361,13 +410,13 @@ async function refresh(){if(!stop)return;if(loading){pending=true;return;}loadin
    const slug='x56-perth-halbeath-park-ride-via-kinross';
    try{const extra=await pages('/api/services/?'+new URLSearchParams({slug}),2,300000);if(token!==generation)return;for(const s of extra.rows){if(s.id&&s.slug===slug)serviceMap.set(String(s.id),s);}if(extra.partial||!extra.rows.some(s=>s.id&&s.slug===slug))partial=true;}catch(e){partial=true;}
   }
-  serviceInfo={rows:[...serviceMap.values()],partial,lines:[...lines]};
+  serviceInfo={rows:[...serviceMap.values()],partial,lines:[...lines],at:Date.now()};
  }
  services=serviceInfo;updateHeader();$('sourceLink').href=sourceURL(stop);serviceOptions=[...services.rows.map(s=>s.line_name),...(services.lines||[])].filter(Boolean);paintServiceFilters(boardSnapshot?[...boardSnapshot.active,...boardSnapshot.history]:[]);
- const scheduleJob=(!schedule||Date.now()-schedule.at>240000||schedule.date!==when.date)?getSchedule(codes,services,when):Promise.resolve(schedule);
- const [s,l]=await Promise.allSettled([scheduleJob,getLive(codes,info,services,when,scheduleJob)]);if(token!==generation)return;if(s.status==='fulfilled')schedule=s.value;if(l.status==='fulfilled')tracked=l.value;
+ const scheduleJob=(!schedule||Date.now()-schedule.at>(schedule.incomplete?60000:240000)||schedule.date!==when.date)?getSchedule(codes,services,when):Promise.resolve(schedule);
+ const [s,l]=await Promise.allSettled([scheduleJob,getLive(codes,info,services,when,scheduleJob)]);if(token!==generation)return;if(s.status==='fulfilled'){const fresh=s.value;if(fresh.incomplete&&schedule?.date===fresh.date){const extra=schedule.rows.map(r=>({...r,sort:r.plannedMs?(r.plannedMs-Date.now())/1000:r.sort+(schedule.baseSeconds-fresh.baseSeconds)}));fresh.rows=dedupeRows([...fresh.rows,...extra]);}schedule=fresh;}if(l.status==='fulfilled')tracked=l.value;
  const elapsed=schedule?(Date.parse(london().date+'T00:00:00Z')-Date.parse(schedule.date+'T00:00:00Z'))/1000+london().seconds-schedule.baseSeconds:0,scheduled=(schedule?.rows||[]).map(r=>({...r,sort:r.sort-elapsed}));
- const board=buildBoard(scheduled,tracked.rows,Date.now(),stop.stationId),rows=board.active;boardSnapshot=board;serviceOptions=[...new Set([...serviceOptions,...board.active.map(r=>r.service),...board.history.map(r=>r.service)])];paintServiceFilters();paintFilteredBoard();lastDataAt=Date.now();summaryRows=rows;summaryState=s.status==='rejected'&&l.status==='rejected'?'unavailable':rows.length?'ready':'empty';publishSummary();$('updated').textContent='Updated '+london().clock+' · refreshes every 45 seconds';const partial=services.partial||s.status==='rejected'||l.status==='rejected'||schedule?.incomplete||tracked.incomplete;
+ const board=buildBoard(scheduled.map(r=>({...r,sort:r.plannedMs?(r.plannedMs-Date.now())/1000:r.sort})),tracked.rows,Date.now(),stop.stationId),rows=board.active;boardSnapshot=board;serviceOptions=[...new Set([...serviceOptions,...board.active.map(r=>r.service),...board.history.map(r=>r.service)])];paintServiceFilters();paintFilteredBoard();lastDataAt=Date.now();summaryRows=rows;summaryState=s.status==='rejected'&&l.status==='rejected'?'unavailable':rows.length?'ready':'empty';publishSummary();$('updated').textContent='Updated '+london().clock+' · refreshes every 45 seconds';const partial=(!schedule?.published&&services.partial)||s.status==='rejected'||l.status==='rejected'||schedule?.incomplete||tracked.incomplete;
  if(!rows.length)status('No upcoming departures returned. Check the source timetable.');else status(l.status==='rejected'?'Live tracking feed unavailable. Timetable times shown.':partial?'Some departures might be missing.':'');
  }catch(e){if(token===generation){summaryState='unavailable';publishSummary();status(lastDataAt?'Refresh failed — displayed times may be stale.':'Unable to load departure data. Try refreshing or open the source timetable.');}}finally{loading=false;if(pending){pending=false;refresh();}}}
 $('halbeath').onclick=()=>chooseStation(0);$('ferrytoll').onclick=()=>chooseStation(1);
