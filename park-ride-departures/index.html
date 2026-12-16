@@ -23,7 +23,35 @@ html.embedded .departedRow td small,html.embedded .departedRow .departureOperato
 #routes .serviceFilter[aria-pressed=true]{color:#06241b;background:var(--green);border-color:var(--green)}
 #routes .serviceFilter:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 @media(max-width:480px){#routes{gap:4px}#routes .serviceFilter{padding:4px 7px}}
-</style><script src="../bus-route-satnav/timing-points.js?v=1"></script></head><body><main id="board"><header><h1>Michael’s Bus Times</h1><button id="full" type="button" aria-pressed="false">⛶ Full screen</button></header><div class="titlebar"><div><div id="stopName" class="stopName">Halbeath Park &amp; Ride</div><div id="stopMeta" class="muted">All operators · combined stances</div><div id="routes" class="routes" role="group" aria-label="Filter departures by service"></div></div><time id="clock"></time></div><div class="toolbar"><button id="halbeath" aria-pressed="true">Halbeath</button><button id="ferrytoll" aria-pressed="false">Ferrytoll</button><button id="refresh">↻ Refresh</button><button id="openMap">Show map</button></div><section id="mapPanel" hidden style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px"><div class="toolbar"><strong id="mapTitle" style="flex:1">BusTimes map</strong><a id="mapExternal" target="_blank" rel="noopener" style="color:var(--green)" href="https://bustimes.org/map">Open full map ↗</a><button id="closeMap">Close ✕</button></div><div id="mapNote" class="muted" style="padding:6px 0"></div><iframe id="miniMap" title="BusTimes live bus map" style="width:100%;height:clamp(220px,37vh,350px);border:0;border-radius:8px" loading="lazy"></iframe></section><div id="message" role="status">Loading departures…</div><div id="tableWrap" class="tableWrap"><table><thead><tr><th>Service</th><th>Destination</th><th>Scheduled</th><th>Live / expected</th></tr></thead><tbody id="rows"></tbody></table></div><iframe id="sourceFrame" title="Official BusTimes stop departures" hidden referrerpolicy="no-referrer"></iframe><footer><span id="updated">No data loaded</span><a id="sourceLink" href="https://bustimes.org" target="_blank" rel="noopener">Source: BusTimes</a><span id="screenNote"></span><span>Developed by Michael Skinner</span></footer></main><script>
+/* Full journey overlay: independent of departure board sizing and refresh. */
+#journeyDialog{box-sizing:border-box;width:min(850px,calc(100% - 20px));max-width:none;max-height:calc(100dvh - 20px);margin:auto;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);overflow:hidden}
+#journeyDialog[open]{display:flex;flex-direction:column}
+#journeyDialog::backdrop{background:rgba(0,0,0,.76)}
+.journeyHeader{padding:clamp(12px,2.5vw,20px);display:flex;gap:12px;align-items:start;border-bottom:1px solid var(--line);background:var(--panel)}
+.journeyHeader>div{flex:1;min-width:0}
+#journeyTitle{margin:0;font-size:clamp(19px,3.2vw,28px);line-height:1.15;overflow-wrap:anywhere}
+#journeyMeta{margin:5px 0 0;font-size:13px;color:var(--muted);line-height:1.4}
+.journeyActions{display:flex;flex-wrap:wrap;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.journeyActions button,#closeJourney{min-height:40px;font-size:14px;padding:7px 10px}
+#journeyMessage{font-size:14px;color:var(--muted);padding:8px 12px;line-height:1.4}
+#journeyMessage:empty{display:none}
+.journeyScroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+#journeyTable{width:100%;table-layout:fixed;border-collapse:collapse}
+#journeyTable th{position:sticky;top:0;z-index:1;background:var(--panel);padding:8px 6px;font-size:12px;text-align:left}
+#journeyTable th:first-child{width:9%}#journeyTable th:nth-child(2){width:48%}#journeyTable th:nth-child(3){width:21%}#journeyTable th:nth-child(4){width:22%}
+#journeyTable td{padding:10px 6px;font-size:14px;line-height:1.3;font-weight:650;vertical-align:top;overflow-wrap:anywhere}
+#journeyTable td:first-child{font-size:14px;color:var(--muted);font-weight:750;font-variant-numeric:tabular-nums}
+#journeyTable td:nth-child(3),#journeyTable td:nth-child(4){font-size:15px;font-variant-numeric:tabular-nums}
+#journeyTable td small{font-size:11px;line-height:1.3;margin-top:2px;font-weight:550}
+#journeyTable tr.journeyBoarding td{background:#143e35;border-top:1px solid #70e4ae;border-bottom:1px solid #70e4ae}
+#journeyTable tr.journeyBoarding td:first-child,#journeyTable .boardingLabel{color:var(--green)}
+#journeyTable .journeyActual{color:var(--green)}#journeyTable .journeyExpected{color:var(--amber)}
+#journeyTable .journeySkipped{color:#ff9393}
+#journeyFoot{padding:8px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+.journeyButton{display:block;margin:5px 0 0;padding:4px 8px;min-height:34px;font-size:clamp(11px,1.5vw,14px);font-weight:800;line-height:1.2;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+.departedRow .journeyButton{background:#542b34;border-color:#93525a;color:#ffd9d8;min-height:28px;font-size:11px}
+@media(max-width:480px){#journeyDialog{width:calc(100% - 12px);max-height:calc(100dvh - 12px)}#journeyTable td{padding:9px 4px}#journeyTable td:nth-child(3),#journeyTable td:nth-child(4){font-size:13px}#journeyTable th{padding:8px 4px}#journeyTable th:nth-child(2){width:45%}#journeyTable th:nth-child(3){width:22%}#journeyTable th:nth-child(4){width:24%}}
+</style><script src="../bus-route-satnav/timing-points.js?v=1"></script></head><body><main id="board"><header><h1>Michael’s Bus Times</h1><button id="full" type="button" aria-pressed="false">⛶ Full screen</button></header><div class="titlebar"><div><div id="stopName" class="stopName">Halbeath Park &amp; Ride</div><div id="stopMeta" class="muted">All operators · combined stances</div><div id="routes" class="routes" role="group" aria-label="Filter departures by service"></div></div><time id="clock"></time></div><div class="toolbar"><button id="halbeath" aria-pressed="true">Halbeath</button><button id="ferrytoll" aria-pressed="false">Ferrytoll</button><button id="refresh">↻ Refresh</button><button id="openMap">Show map</button></div><section id="mapPanel" hidden style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px"><div class="toolbar"><strong id="mapTitle" style="flex:1">BusTimes map</strong><a id="mapExternal" target="_blank" rel="noopener" style="color:var(--green)" href="https://bustimes.org/map">Open full map ↗</a><button id="closeMap">Close ✕</button></div><div id="mapNote" class="muted" style="padding:6px 0"></div><iframe id="miniMap" title="BusTimes live bus map" style="width:100%;height:clamp(220px,37vh,350px);border:0;border-radius:8px" loading="lazy"></iframe></section><div id="message" role="status">Loading departures…</div><div id="tableWrap" class="tableWrap"><table><thead><tr><th>Service</th><th>Destination</th><th>Scheduled</th><th>Live / expected</th></tr></thead><tbody id="rows"></tbody></table></div><dialog id="journeyDialog" aria-labelledby="journeyTitle"><div class="journeyHeader"><div><h2 id="journeyTitle">Journey timetable</h2><p id="journeyMeta"></p></div><button id="closeJourney" type="button" autofocus>Close ✕</button></div><div class="journeyActions"><button id="jumpJourney" type="button" disabled>Show boarding stop</button><button id="refreshJourney" type="button">↻ Refresh journey</button></div><div id="journeyMessage" role="status"></div><div class="journeyScroll" id="journeyScroll"><table id="journeyTable" hidden><thead><tr><th scope="col">No.</th><th scope="col">Stop</th><th scope="col">Scheduled</th><th scope="col">Live / actual</th></tr></thead><tbody id="journeyRows"></tbody></table></div><div id="journeyFoot">Source: BusTimes · times in UK local time</div></dialog><iframe id="sourceFrame" title="Official BusTimes stop departures" hidden referrerpolicy="no-referrer"></iframe><footer><span id="updated">No data loaded</span><a id="sourceLink" href="https://bustimes.org" target="_blank" rel="noopener">Source: BusTimes</a><span id="screenNote"></span><span>Developed by Michael Skinner</span></footer></main><script>
 'use strict';
 const $=id=>document.getElementById(id),API='https://bustimes.org';
 const embedded=false;
@@ -126,14 +154,14 @@ function matchJourney(detail,vehicle,code,now,date){
   if(when>now+90*minutes)continue;
   const delay=Number.isFinite(expected)?Math.round((expected-scheduled)/minutes):null;
   const timingPoint=window.RouteHubTiming.eligible(t),earlySeconds=Number.isFinite(expected)&&expected<scheduled?Math.round((scheduled-expected)/1000):0;const lateLabel=delay===null?('Live vehicle · ETA unavailable'):delay>0?delay+' min late':earlySeconds>0?(timingPoint?window.RouteHubTiming.earlyLabel(earlySeconds)+' early · predicted':window.RouteHubTiming.earlyLabel(earlySeconds)+' ahead · predicted'):'On time';
-  out.push({service,destination,timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),plannedMs:scheduled,expected:timeLabel(expected),when,lateLabel,delay,earlySeconds,journeyId,date,stopCode:code,trackingPosition:freshPosition&&journeyId&&Array.isArray(xy)&&xy.length===2&&xy.every(Number.isFinite)?{journey_id:journeyId,coordinates:xy.slice(),datetime:position.datetime,service:{id:vehicle.service?.id||trip.service?.id,line_name:service},operator:trip.operator||detail.operator,destination}:null});
+  out.push({service,destination,timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:/^\d{3,6}$/.test(fleet)?fleet:fleetOf(vehicle.vehicle?.name),scheduled:timeLabel(scheduled),plannedMs:scheduled,expected:timeLabel(expected),when,lateLabel,delay,earlySeconds,journeyId,date,stopTimeId:String(t.id||''),stopCode:code,trackingPosition:freshPosition&&journeyId&&Array.isArray(xy)&&xy.length===2&&xy.every(Number.isFinite)?{journey_id:journeyId,coordinates:xy.slice(),datetime:position.datetime,service:{id:vehicle.service?.id||trip.service?.id,line_name:service},operator:trip.operator||detail.operator,destination}:null});
  }
  return out;
 }
 
 function parseSeconds(v){const m=String(v??'').match(/^(?:(\d+)\s+)?(\d{1,3}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);return m?+ (m[1]||0)*86400+ +m[2]*3600+ +m[3]*60+ +(m[4]||0):NaN;}
 function clockSeconds(s){return String(Math.floor(s/3600)%24).padStart(2,'0')+':'+String(Math.floor(s/60)%60).padStart(2,'0');}
-function scheduledCalls(trip,code,from,until,date){return (trip.times||[]).filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false).map(t=>({service:clean(trip.service?.line_name),timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,trip.service?.operator),destination:clean(trip.headsign)||'Destination not listed',seconds:parseSeconds(t.aimed_departure_time||t.aimed_arrival_time),plannedMs:departureTime(t.aimed_departure_time||t.aimed_arrival_time,date),actualDeparture:departureTime(t.actual_departure_time,date),cancelled:['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase()),tripId:String(trip.id||''),date,stopCode:code})).filter(t=>t.service&&Number.isFinite(t.seconds)&&t.seconds>=from&&t.seconds<=until).map(t=>({...t,scheduled:timeLabel(t.plannedMs)||clockSeconds(t.seconds),sort:t.seconds-from}));}
+function scheduledCalls(trip,code,from,until,date){return (trip.times||[]).filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false).map(t=>({service:clean(trip.service?.line_name),timingStatus:window.RouteHubTiming.timingStatus(t),timingPoint:window.RouteHubTiming.eligible(t),...departureOperator(trip.operator,trip.service?.operator),destination:clean(trip.headsign)||'Destination not listed',seconds:parseSeconds(t.aimed_departure_time||t.aimed_arrival_time),plannedMs:departureTime(t.aimed_departure_time||t.aimed_arrival_time,date),actualDeparture:departureTime(t.actual_departure_time,date),cancelled:['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase()),tripId:String(trip.id||''),stopTimeId:String(t.id||''),date,stopCode:code})).filter(t=>t.service&&Number.isFinite(t.seconds)&&t.seconds>=from&&t.seconds<=until).map(t=>({...t,scheduled:timeLabel(t.plannedMs)||clockSeconds(t.seconds),sort:t.seconds-from}));}
 function adjacentDate(date,offset){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 
 const knownStations=[
@@ -335,7 +363,7 @@ function actualCalls(trip,detail,vehicle,code,date,now){
  return trip.times.filter(t=>String(t.stop?.atco_code||'').toUpperCase()===code.toUpperCase()&&t.pick_up!==false&&!['notstopping','cancelled','canceled','skipped'].includes(clean(t.call_condition).toLowerCase())).flatMap(t=>{
  const actualDeparture=departureTime(t.actual_departure_time,date),planned=departureTime(t.aimed_departure_time||t.aimed_arrival_time,date);
  if(!Number.isFinite(actualDeparture)||actualDeparture>now||actualDeparture<now-5400000||!Number.isFinite(planned))return [];
- return [{service,destination:clean(trip.headsign||detail.destination||vehicle.destination)||'Destination not listed',...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code),scheduled:timeLabel(planned),plannedMs:planned,actualDeparture,tripId:id,date,stopCode:code,departed:true}];
+ return [{service,destination:clean(trip.headsign||detail.destination||vehicle.destination)||'Destination not listed',...departureOperator(trip.operator,detail.operator,vehicle.operator,trip.service?.operator),fleet:fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code),scheduled:timeLabel(planned),plannedMs:planned,actualDeparture,tripId:id,journeyId:String(vehicle.journey_id||detail.id||''),stopTimeId:String(t.id||''),date,stopCode:code,departed:true}];
  });
 }
 const recentByStation=new Map();
@@ -373,25 +401,111 @@ function combine(scheduled,tracked,now){
   if(!chosen&&candidates.length===1&&(!candidates[0].s.tripId||!t.tripId))chosen=candidates[0];
   if(chosen){used.add(chosen.i);for(let i=0;i<scheduled.length;i++)if(!scheduled[i].cancelled&&sameDisplayedCall(scheduled[i],chosen.s))used.add(i);}
   const base=chosen?.s||{},op=!t.operatorName&&base.operatorName?{operatorName:base.operatorName,operatorCode:base.operatorCode,otherOperator:base.otherOperator}:{};
-  result.push({...base,...t,...op,sort:Math.max(0,(t.when-now)/1000),tracked:true});
+  result.push({...base,...t,...op,tripId:t.tripId||base.tripId||'',stopTimeId:t.stopTimeId||base.stopTimeId||'',sort:Math.max(0,(t.when-now)/1000),tracked:true});
  }
  for(let i=0;i<scheduled.length;i++)if(!used.has(i)){result.push(scheduled[i]);for(let j=i+1;j<scheduled.length;j++)if(scheduled[i].cancelled===scheduled[j].cancelled&&sameDisplayedCall(scheduled[i],scheduled[j]))used.add(j);}
  return dedupeRows(result).sort((a,b)=>a.sort-b.sort);
 }
-function openInspection(r,s){
- if(!s||r.cancelled||!stageDeparture(r))return;
- if(!lastDataAt||Date.now()-lastDataAt>180000){status('Departure information may be stale. Refresh before auto-filling.');return;}
- const today=london(),payload={version:1,created:Date.now(),inspector:'',service:r.service,destination:r.destination||'Destination not listed',fleet:r.fleet||'',scheduled:r.scheduled,date:r.date||today.date,delay:r.tracked&&Number.isFinite(r.delay)&&Date.now()-lastDataAt<90000?r.delay:null,stopName:s.name,stopCode:s.code,coords:s.coords||null};
- try{payload.inspector=localStorage.getItem('activeInspector')||'';if(embedded){
-  if(window.top!==window.parent&&typeof window.top.routeHubOpenInspection==='function'){if(!window.top.routeHubOpenInspection(payload))status('Finish any recording or reopen Inspector Hub before transferring the inspection.');return;}
-  // Open an independent inspection tab without destroying the running navigation page.
-  const tab=window.open('about:blank','_blank');if(!tab){status('Allow pop-ups to open the check sheet without ending navigation.');return;}
-  try{tab.sessionStorage.setItem('inspectorHubLiveBusAutofillV1',JSON.stringify(payload));tab.opener=null;tab.location.replace(new URL('../index.html?v=29',location.href).href);}catch(e){tab.close();throw e;}
-  status('Inspection opened in a separate tab.');return;
- }sessionStorage.setItem('inspectorHubLiveBusAutofillV1',JSON.stringify(payload));}catch(e){status('Unable to transfer details. Browser storage must be available.');return;}
- location.assign('../index.html?v=29');
+const numericJourneyId=value=>/^\d+$/.test(String(value||''))?String(value):'';
+let journeySelection=null,journeyRequest=0,journeyTrigger=null;
+// Relate the exact selected stance and scheduled call to its trip, even for journeys past midnight.
+function locateJourneyCall(trip,row,serviceDate){
+ if(!trip||!Array.isArray(trip.times)||!trip.times.length)return null;
+ const line=clean(trip.service?.line_name);
+ if(line&&serviceKey(line)!==serviceKey(row.service))return null;
+ const target=row.plannedMs||departureTime(row.scheduled,row.date);
+ if(!Number.isFinite(target))return null;
+ const dates=[...new Set([serviceDate,row.date,adjacentDate(row.date,-1),adjacentDate(row.date,1)].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')))];
+ const matches=[];
+ for(const date of dates){
+  for(let i=0;i<trip.times.length;i++){
+   const t=trip.times[i];
+   if(clean(t.stop?.atco_code).toUpperCase()!==clean(row.stopCode).toUpperCase())continue;
+   const planned=departureTime(t.aimed_departure_time||t.aimed_arrival_time,date);
+   if(!Number.isFinite(planned)||Math.abs(planned-target)>=60000)continue;
+   matches.push({date,index:i,exactId:!!row.stopTimeId&&String(t.id)===String(row.stopTimeId),delta:Math.abs(planned-target)});
+  }
+ }
+ matches.sort((a,b)=>Number(b.exactId)-Number(a.exactId)||a.delta-b.delta||Number(b.date===serviceDate)-Number(a.date===serviceDate)||Number(b.date===row.date)-Number(a.date===row.date));
+ return matches[0]||null;
 }
-function render(rows,history=[]){const frag=document.createDocumentFragment();function heading(label,cls){const tr=document.createElement('tr'),td=document.createElement('td');tr.className=cls;td.colSpan=4;td.textContent=label;tr.appendChild(td);frag.appendChild(tr);}heading((selectedService?selectedService+' · ':'')+'Last 3 departures · actual times where available','historyHeading');if(!history.length)heading('No recent departure information available','historyHeading');for(const r of [...history,...rows]){if(r===rows[0])heading(selectedService?'Upcoming departures · '+selectedService:'Upcoming departures','upcomingHeading');const tr=document.createElement('tr'),cells=Array.from({length:4},()=>document.createElement('td'));if(r.departed)tr.className='departedRow';cells[0].textContent=r.service;const member=(stop?.members||[stop]).find(s=>s?.code===r.stopCode);if(stop?.groupKey&&member?.stance){const badge=document.createElement('span');badge.className='stanceBadge';badge.textContent=member.stance;cells[1].textContent=r.destination;cells[1].appendChild(badge);}else cells[1].textContent=r.destination;cells[2].textContent=r.scheduled;cells[3].textContent=r.departed?(r.unconfirmed?'—':timeLabel(r.actualDeparture)):r.cancelled?'Cancelled':r.expected||'—';if(!r.departed&&r.tracked&&r.expected)cells[3].className=r.delay>5?'late':r.delay>0?'earlyPrediction':r.earlySeconds>0?(r.timingPoint?'earlyPrediction':'aheadEstimate'):'live';function small(cell,s){if(!s)return;const e=document.createElement('small');e.textContent=s;cell.appendChild(e);}const operator=document.createElement('small');operator.className='departureOperator'+(r.otherOperator?' otherOperator':'');operator.textContent=r.operatorName||r.operatorCode||'Operator not listed';cells[1].appendChild(operator);small(cells[1],r.fleet?'Fleet '+r.fleet:'');if(!r.departed&&!r.cancelled&&stageDeparture(r)){const selectedStop=member?{...member}:null,b=document.createElement('button');b.type='button';b.className='autoFillBus';b.textContent='Auto-fill ↗';b.setAttribute('aria-label','Open Inspector Check Sheet and auto-fill service '+r.service+' to '+r.destination+' at '+r.scheduled);b.onclick=()=>openInspection(r,selectedStop);cells[1].appendChild(b);}if(!r.departed&&!r.cancelled){const mapButton=document.createElement('button');mapButton.type='button';mapButton.className='autoFillBus';mapButton.style.background='var(--panel)';mapButton.style.color='var(--ink)';mapButton.style.borderColor='var(--line)';mapButton.textContent='Show on map';mapButton.onclick=()=>showMap(r,member);cells[1].appendChild(mapButton);}small(cells[3],r.departed?(r.unconfirmed?'Scheduled time passed · departure unconfirmed':'Departed · actual time'):r.cancelled?'Not boarding':r.tracked?r.lateLabel:'Timetable · no live match');tr.append(...cells);frag.appendChild(tr);}if(!rows.length)heading(selectedService?'No upcoming '+selectedService+' departures in the displayed time window':'No upcoming departures','upcomingHeading');$('rows').replaceChildren(frag);}
+async function fetchJourney(row,force){
+ const journeyId=numericJourneyId(row.journeyId),tripId=numericJourneyId(row.tripId);
+ if(journeyId){
+  try{
+   const detail=await json('/api/vehiclejourneys/'+journeyId+'/details/',force?0:15000);
+   const trip=detail?.trip,match=locateJourneyCall(trip,row,detail?.date);
+   // A dated, exact boarding call is required before showing live times.
+   if(match&&(!detail.date||match.date===detail.date)&&(!tripId||!trip?.id||String(trip.id)===tripId||String(detail.trip_id)===tripId))return {trip,match,live:!!detail.date};
+  }catch(e){}
+ }
+ if(tripId){
+  const trip=await json('/api/trips/'+tripId+'/',300000);
+  const match=locateJourneyCall(trip,row);
+  if(match)return {trip,match,live:false};
+ }
+ throw Error('No matching timetable returned');
+}
+function journeyTimeCell(cell,arrival,departure,date,kind){
+ const a=departureTime(arrival,date),d=departureTime(departure,date),value=Number.isFinite(d)?d:a;
+ cell.textContent=Number.isFinite(value)?timeLabel(value):'—';
+ if(Number.isFinite(value)&&Number.isFinite(a)&&Number.isFinite(d)&&Math.abs(d-a)>=60000){
+  const sub=document.createElement('small');sub.textContent='Arr '+timeLabel(a)+' · dep '+timeLabel(d);cell.appendChild(sub);
+ }
+ if(kind&&Number.isFinite(value)){const sub=document.createElement('small');sub.textContent=kind;cell.appendChild(sub);}
+ return value;
+}
+function renderJourney({trip,match,live},row){
+ const frag=document.createDocumentFragment(),date=match.date,now=Date.now();
+ for(let i=0;i<trip.times.length;i++){
+  const t=trip.times[i],tr=document.createElement('tr'),cells=Array.from({length:4},()=>document.createElement('td'));
+  cells[0].textContent=String(i+1);
+  cells[1].textContent=clean(t.stop?.name||t.stop?.long_name||t.stop?.common_name||t.stop?.atco_code)||'Stop not listed';
+  const add=(cell,s,cls)=>{if(!s)return;const e=document.createElement('small');e.textContent=s;if(cls)e.className=cls;cell.appendChild(e);};
+  if(i===match.index){tr.className='journeyBoarding';tr.id='journeyBoardingStop';add(cells[1],'Selected Park & Ride stop','boardingLabel');}
+  const skipped=['notstopping','cancelled','canceled','skipped'].includes(clean(t.call_condition).toLowerCase());
+  if(skipped)add(cells[1],'Not stopping','journeySkipped');
+  else if(t.pick_up===false&&t.set_down!==false)add(cells[1],'Set down only');
+  else if(t.pick_up===false&&t.set_down===false)add(cells[1],'No boarding or alighting');
+  else if(t.pick_up!==false&&t.set_down===false)add(cells[1],'Pick up only');
+  const planned=journeyTimeCell(cells[2],t.aimed_arrival_time,t.aimed_departure_time,date);
+  cells[3].textContent='—';
+  if(live&&skipped){cells[3].textContent='Not stopping';cells[3].className='journeySkipped';}
+  else if(live){
+   const actualArrival=departureTime(t.actual_arrival_time,date),actualDeparture=departureTime(t.actual_departure_time,date);
+   // Actual arrivals must not be represented as actual departures.
+   const observedDeparture=Number.isFinite(actualDeparture)&&actualDeparture<=now+30000;
+   const observedArrival=Number.isFinite(actualArrival)&&actualArrival<=now+30000;
+   const expectedDeparture=departureTime(t.expected_departure_time,date),expectedArrival=departureTime(t.expected_arrival_time,date);
+   if(observedDeparture){journeyTimeCell(cells[3],observedArrival?t.actual_arrival_time:null,t.actual_departure_time,date,'Actual departure');cells[3].className='journeyActual';}
+   else if(Number.isFinite(expectedDeparture)&&expectedDeparture>=now-30000){journeyTimeCell(cells[3],null,t.expected_departure_time,date,'Expected departure');cells[3].className='journeyExpected';if(observedArrival)add(cells[3],'Arrived '+timeLabel(actualArrival));}
+   else if(observedArrival){journeyTimeCell(cells[3],t.actual_arrival_time,null,date,'Actual arrival');cells[3].className='journeyActual';}
+   else if(Number.isFinite(expectedArrival)&&expectedArrival>=now-30000){journeyTimeCell(cells[3],t.expected_arrival_time,null,date,'Expected arrival');cells[3].className='journeyExpected';}
+  }
+  if(Number.isFinite(planned)&&london(planned).date!==date)add(cells[2],london(planned).date);
+  tr.append(...cells);frag.appendChild(tr);
+ }
+ $('journeyRows').replaceChildren(frag);$('journeyTable').hidden=false;$('jumpJourney').disabled=false;
+ $('journeyMeta').textContent=[row.operatorName||row.operatorCode,row.fleet?'Fleet '+row.fleet:'',date,trip.times.length+' stops'].filter(Boolean).join(' · ');
+ $('journeyMessage').textContent=live?'Full journey · live and actual times shown only where supplied.':'Full journey · scheduled times only; live journey data unavailable.';
+}
+async function showJourney(row,trigger,force=false){
+ const dialog=$('journeyDialog'),request=++journeyRequest;
+ if(trigger)journeyTrigger=trigger;
+ journeySelection={...row};
+ $('journeyTitle').textContent=row.service+' · '+row.destination;
+ $('journeyMeta').textContent=[row.operatorName||row.operatorCode,'Scheduled '+row.scheduled].filter(Boolean).join(' · ');
+ $('journeyMessage').textContent='Loading all stops…';$('journeyTable').hidden=true;$('journeyRows').replaceChildren();$('jumpJourney').disabled=true;$('refreshJourney').disabled=true;$('journeyScroll').scrollTop=0;
+ if(!dialog.open)dialog.showModal();
+ try{const data=await fetchJourney(row,force);if(request!==journeyRequest||!dialog.open)return;renderJourney(data,row);}
+ catch(e){if(request!==journeyRequest||!dialog.open)return;$('journeyMessage').textContent='The full timetable for this exact journey is unavailable. Try refreshing the journey.';}
+ finally{if(request===journeyRequest)$('refreshJourney').disabled=false;}
+}
+$('closeJourney').onclick=()=>$('journeyDialog').close();
+$('jumpJourney').onclick=()=>$('journeyBoardingStop')?.scrollIntoView({block:'center',behavior:'smooth'});
+$('refreshJourney').onclick=()=>{if(journeySelection)showJourney(journeySelection,null,true);};
+$('journeyDialog').addEventListener('close',()=>{journeyRequest++;journeySelection=null;if(journeyTrigger?.isConnected)journeyTrigger.focus();else $('refresh').focus();journeyTrigger=null;});
+function render(rows,history=[]){const frag=document.createDocumentFragment();function heading(label,cls){const tr=document.createElement('tr'),td=document.createElement('td');tr.className=cls;td.colSpan=4;td.textContent=label;tr.appendChild(td);frag.appendChild(tr);}heading((selectedService?selectedService+' · ':'')+'Last 3 departures · actual times where available','historyHeading');if(!history.length)heading('No recent departure information available','historyHeading');for(const r of [...history,...rows]){if(r===rows[0])heading(selectedService?'Upcoming departures · '+selectedService:'Upcoming departures','upcomingHeading');const tr=document.createElement('tr'),cells=Array.from({length:4},()=>document.createElement('td'));if(r.departed)tr.className='departedRow';cells[0].textContent=r.service;const member=(stop?.members||[stop]).find(s=>s?.code===r.stopCode);if(stop?.groupKey&&member?.stance){const badge=document.createElement('span');badge.className='stanceBadge';badge.textContent=member.stance;cells[1].textContent=r.destination;cells[1].appendChild(badge);}else cells[1].textContent=r.destination;cells[2].textContent=r.scheduled;cells[3].textContent=r.departed?(r.unconfirmed?'—':timeLabel(r.actualDeparture)):r.cancelled?'Cancelled':r.expected||'—';if(!r.departed&&r.tracked&&r.expected)cells[3].className=r.delay>5?'late':r.delay>0?'earlyPrediction':r.earlySeconds>0?(r.timingPoint?'earlyPrediction':'aheadEstimate'):'live';function small(cell,s){if(!s)return;const e=document.createElement('small');e.textContent=s;cell.appendChild(e);}const operator=document.createElement('small');operator.className='departureOperator'+(r.otherOperator?' otherOperator':'');operator.textContent=r.operatorName||r.operatorCode||'Operator not listed';cells[1].appendChild(operator);small(cells[1],r.fleet?'Fleet '+r.fleet:'');if(numericJourneyId(r.tripId)||numericJourneyId(r.journeyId)){const button=document.createElement('button');button.type='button';button.className='journeyButton';button.textContent='Journey timetable';button.setAttribute('aria-label','Show all stops and timetable for service '+r.service+' to '+r.destination+' at '+r.scheduled);button.onclick=()=>showJourney(r,button);cells[1].appendChild(button);}if(!r.departed&&!r.cancelled){const mapButton=document.createElement('button');mapButton.type='button';mapButton.className='autoFillBus';mapButton.style.background='var(--panel)';mapButton.style.color='var(--ink)';mapButton.style.borderColor='var(--line)';mapButton.textContent='Show on map';mapButton.onclick=()=>showMap(r,member);cells[1].appendChild(mapButton);}small(cells[3],r.departed?(r.unconfirmed?'Scheduled time passed · departure unconfirmed':'Departed · actual time'):r.cancelled?'Not boarding':r.tracked?r.lateLabel:'Timetable · no live match');tr.append(...cells);frag.appendChild(tr);}if(!rows.length)heading(selectedService?'No upcoming '+selectedService+' departures in the displayed time window':'No upcoming departures','upcomingHeading');$('rows').replaceChildren(frag);}
 async function refresh(){if(!stop)return;if(loading){pending=true;return;}loading=true;const token=generation,code=stop.code,when=london();let info,services,tracked={rows:[],incomplete:true};if(!lastDataAt)status('Loading departures…');try{
  info=await json('/api/stops/'+encodeURIComponent(code)+'/',300000);if(token!==generation)return;
  const seed={...stop,name:clean(info.long_name||info.name||info.common_name)||stop.name,direction:clean(info.indicator)||stop.direction,coords:Array.isArray(info.location)&&info.location.length===2?info.location:stop.coords};
