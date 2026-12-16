@@ -200,7 +200,33 @@ function showMap(row,member){
  $('mapExternal').href=url;$('miniMap').src=url;$('mapPanel').hidden=false;$('mapPanel').scrollIntoView({block:'nearest',behavior:'smooth'});
 }
 async function getServices(code){const data=await pages('/api/services/?stops='+encodeURIComponent(code),5,300000);return {rows:data.rows.filter(s=>s.id),partial:data.partial};}
-async function getSchedule(codes,services,when){const from=Math.max(0,when.seconds-5400);const days=[{date:when.date,from,until:Math.min(86400,when.seconds+5400),offset:from-when.seconds}];if(when.seconds+5400>=86400)days.push({date:adjacentDate(when.date,1),from:0,until:when.seconds+5400-86400,offset:86400-when.seconds});if(when.seconds<5400)days.push({date:adjacentDate(when.date,-1),from:86400+when.seconds-5400,until:86400+when.seconds+5400,offset:-5400});const grouped=codes.length>1,serviceLimit=grouped?100:12,tripLimit=grouped?240:48;let incomplete=services.partial||services.rows.length>serviceLimit;const chosen=services.rows.slice(0,serviceLimit),jobs=days.flatMap(day=>chosen.map(service=>({day,service})));const lists=await batch(jobs,async({day,service})=>{const r=await pages('/api/trips/?'+new URLSearchParams({service:service.id,date:day.date}),3,300000);if(r.partial)incomplete=true;const relevant=r.rows.filter(t=>{const a=parseSeconds(t.start),b=parseSeconds(t.end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=day.from&&a<=day.until;}).sort((a,b)=>parseSeconds(a.start)-parseSeconds(b.start));if(relevant.length>30)incomplete=true;return relevant.slice(0,30).map(t=>({id:t.id,day}));});const seen=new Set(),all=[];for(const r of lists){if(r.status!=='fulfilled'){incomplete=true;continue;}for(const j of r.value){const key=j.id+'|'+j.day.date;if(j.id&&!seen.has(key)){seen.add(key);all.push(j);}}}if(all.length>tripLimit)incomplete=true;const results=await batch(all.slice(0,tripLimit),async j=>{const trip=await json('/api/trips/'+encodeURIComponent(j.id)+'/',300000);return codes.flatMap(code=>scheduledCalls(trip,code,j.day.from,j.day.until,j.day.date).map(r=>({...r,sort:r.sort+j.day.offset})));});const rows=[];for(const r of results){if(r.status==='fulfilled')rows.push(...r.value);else incomplete=true;}return {rows,incomplete,at:Date.now(),date:when.date,baseSeconds:when.seconds};}
+// Cover infrequent services as well as frequent routes; keep the request budget fair.
+const scheduleAhead=10800,scheduleBehind=5400;
+async function getSchedule(codes,services,when){
+ const from=Math.max(0,when.seconds-scheduleBehind);
+ const days=[{date:when.date,from,until:Math.min(86400,when.seconds+scheduleAhead),offset:from-when.seconds}];
+ if(when.seconds+scheduleAhead>=86400)days.push({date:adjacentDate(when.date,1),from:0,until:when.seconds+scheduleAhead-86400,offset:86400-when.seconds});
+ if(when.seconds<scheduleBehind)days.push({date:adjacentDate(when.date,-1),from:86400+when.seconds-scheduleBehind,until:86400,offset:-scheduleBehind});
+ const grouped=codes.length>1,serviceLimit=grouped?100:12,tripLimit=grouped?300:60;
+ let incomplete=services.partial||services.rows.length>serviceLimit;
+ const chosen=[...services.rows].sort((a,b)=>Number(b.slug==='x56-perth-halbeath-park-ride-via-kinross')-Number(a.slug==='x56-perth-halbeath-park-ride-via-kinross')).slice(0,serviceLimit);
+ const jobs=days.flatMap(day=>chosen.map(service=>({day,service})));
+ const lists=await batch(jobs,async({day,service})=>{
+  const r=await pages('/api/trips/?'+new URLSearchParams({service:service.id,date:day.date}),5,300000);
+  if(r.partial)incomplete=true;
+  const relevant=r.rows.filter(t=>{const a=parseSeconds(t.start),b=parseSeconds(t.end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=day.from&&a<=day.until;}).sort((a,b)=>Math.abs(parseSeconds(a.start)+day.offset-day.from)-Math.abs(parseSeconds(b.start)+day.offset-day.from));
+  if(relevant.length>40)incomplete=true;
+  return relevant.slice(0,40).map(t=>({id:t.id,day}));
+ });
+ const queues=[],seen=new Set(),all=[];
+ for(const r of lists){if(r.status!=='fulfilled'){incomplete=true;continue;}queues.push(r.value);}
+ // Round-robin across services so busy routes cannot consume all detail requests.
+ for(let i=0;i<Math.max(0,...queues.map(q=>q.length));i++)for(const q of queues){const j=q[i];if(!j?.id)continue;const key=j.id+'|'+j.day.date;if(!seen.has(key)){seen.add(key);all.push(j);}}
+ if(all.length>tripLimit)incomplete=true;
+ const results=await batch(all.slice(0,tripLimit),async j=>{const trip=await json('/api/trips/'+encodeURIComponent(j.id)+'/',300000);return codes.flatMap(code=>scheduledCalls(trip,code,j.day.from,j.day.until,j.day.date).map(r=>({...r,sort:r.sort+j.day.offset})));},6);
+ const rows=[];for(const r of results){if(r.status==='fulfilled')rows.push(...r.value);else incomplete=true;}
+ return {rows,incomplete,at:Date.now(),date:when.date,baseSeconds:when.seconds};
+}
 // Match only fresh map observations to the exact dated timetable trip.
 function mapMatchedCalls(v,snapshot,now){
  const stamp=Date.parse(v.datetime||'');
@@ -310,12 +336,18 @@ async function refresh(){if(!stop)return;if(loading){pending=true;return;}loadin
   const results=await batch(members,async s=>{const [a,b]=await Promise.allSettled([s.code===code?Promise.resolve(info):json('/api/stops/'+encodeURIComponent(s.code)+'/',300000),getServices(s.code)]);return {s,info:a.status==='fulfilled'?a.value:null,services:b.status==='fulfilled'?b.value:null};});
   if(token!==generation)return;const serviceMap=new Map(),lines=new Set();let partial=false;
   for(const result of results){if(result.status!=='fulfilled'){partial=true;continue;}const x=result.value;if(x.info){x.s.name=clean(x.info.long_name||x.info.name)||x.s.name;x.s.coords=x.info.location||x.s.coords;for(const l of x.info.line_names||[])lines.add(l);}else partial=true;if(x.services){partial=partial||x.services.partial;for(const s of x.services.rows)serviceMap.set(String(s.id),s);}else partial=true;}
+  // The Docherty's X56 is a verified Stance 1 departure. Resolve its current
+  // service ID from the API by exact slug, rather than hardcoding any timetable.
+  if(codes.includes('6500D1701')){
+   const slug='x56-perth-halbeath-park-ride-via-kinross';
+   try{const extra=await pages('/api/services/?'+new URLSearchParams({slug}),2,300000);if(token!==generation)return;for(const s of extra.rows){if(s.id&&s.slug===slug)serviceMap.set(String(s.id),s);}if(extra.partial||!extra.rows.some(s=>s.id&&s.slug===slug))partial=true;}catch(e){partial=true;}
+  }
   serviceInfo={rows:[...serviceMap.values()],partial,lines:[...lines]};
  }
  services=serviceInfo;updateHeader();$('sourceLink').href=sourceURL(stop);$('routes').textContent=[...new Set(services.rows.map(s=>s.line_name).filter(Boolean))].join(' · ');
  const scheduleJob=(!schedule||Date.now()-schedule.at>240000||schedule.date!==when.date)?getSchedule(codes,services,when):Promise.resolve(schedule);
  const [s,l]=await Promise.allSettled([scheduleJob,getLive(codes,info,services,when,scheduleJob)]);if(token!==generation)return;if(s.status==='fulfilled')schedule=s.value;if(l.status==='fulfilled')tracked=l.value;
- const elapsed=schedule?london().seconds-schedule.baseSeconds:0,scheduled=(schedule?.rows||[]).map(r=>({...r,sort:r.sort-elapsed}));
+ const elapsed=schedule?(Date.parse(london().date+'T00:00:00Z')-Date.parse(schedule.date+'T00:00:00Z'))/1000+london().seconds-schedule.baseSeconds:0,scheduled=(schedule?.rows||[]).map(r=>({...r,sort:r.sort-elapsed}));
  const board=buildBoard(scheduled,tracked.rows,Date.now(),stop.stationId),rows=board.active;render(rows,board.history);lastDataAt=Date.now();summaryRows=rows;summaryState=s.status==='rejected'&&l.status==='rejected'?'unavailable':rows.length?'ready':'empty';publishSummary();$('updated').textContent='Updated '+london().clock+' · refreshes every 45 seconds';const partial=services.partial||s.status==='rejected'||l.status==='rejected'||schedule?.incomplete||tracked.incomplete;
  if(!rows.length)status('No upcoming departures returned. Check the source timetable.');else status(l.status==='rejected'?'Live tracking feed unavailable. Timetable times shown.':partial?'Some departures might be missing.':'');
  }catch(e){if(token===generation){summaryState='unavailable';publishSummary();status(lastDataAt?'Refresh failed — displayed times may be stale.':'Unable to load departure data. Try refreshing or open the source timetable.');}}finally{loading=false;if(pending){pending=false;refresh();}}}
