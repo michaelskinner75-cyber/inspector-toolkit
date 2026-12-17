@@ -2,7 +2,16 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const clean=s=>String(s||'').replace(/\u00ad/g,'').replace(/\s+/g,' ').trim();
-const stopCode=s=>String(s||'').match(/(?:^|\/)(\d{3,4}[A-Z0-9]{5,9})(?=\/|[?#]|$)/i)?.[1]?.toUpperCase()||'';
+// Use the same BusTimes stop URL identifier as Route Hub, not a fixed-length ATCO pattern.
+const codeToken=value=>{const token=String(value??'').trim();return /^[A-Za-z0-9]{3,32}$/.test(token)?token.toUpperCase():'';};
+const stopCode=value=>{
+ const text=String(value??'').trim();
+ const fromUrl=text.match(/\/stops\/([A-Za-z0-9]+)(?:[/?#]|$)/i)?.[1];
+ if(fromUrl)return codeToken(fromUrl);
+ const fromLabel=text.match(/\(([A-Za-z0-9]{3,32})\)\s*$/)?.[1];
+ if(fromLabel&&/\d/.test(fromLabel))return codeToken(fromLabel);
+ return /\d/.test(text)?codeToken(text):'';
+};
 const fleetOf=s=>clean(s).match(/^(\d{3,6})\s*(?:[-–—]|$)/)?.[1]||clean(s).match(/(?:^|\s)(\d{4,6})\s*[-–—]\s*[A-Z]{1,3}\d{1,4}\s*[A-Z]{1,3}\b/i)?.[1]||'';
 const routeOK=s=>/^[A-Z0-9][A-Z0-9 /-]{0,19}$/i.test(s);
 async function get(url,options={}){
@@ -22,15 +31,20 @@ function metres(lat,lon,y,x){return Math.hypot((y-lat)*111320,(x-lon)*111320*Mat
 async function nearby(force=false){
  const p=await new Promise((resolve,reject)=>{
   if(!navigator.geolocation)return reject(Error('GPS unavailable'));
-  navigator.geolocation.getCurrentPosition(resolve,e=>reject(Error(e.code===1?'GPS permission denied':e.code===3?'GPS timed out':'GPS unavailable')),{enableHighAccuracy:true,timeout:15000,maximumAge:force?0:30000});
+  navigator.geolocation.getCurrentPosition(resolve,e=>reject(Error(e.code===1?'GPS permission denied':e.code===3?'GPS timed out':'GPS unavailable')),{enableHighAccuracy:true,timeout:15000,maximumAge:force?0:10000});
  });
  const {latitude:lat,longitude:lon}=p.coords;
- for(const radius of [.003,.006,.015]){
-  const result=await json('/stops.json?'+bounds(lat,lon,radius,radius/Math.max(.3,Math.cos(lat*Math.PI/180))));
-  const stops=(result.features||[]).map(f=>{
-   const [x,y]=f.geometry?.coordinates||[],prop=f.properties||{};
-   return {code:stopCode(prop.atco_code)||stopCode(prop.url)||stopCode(f.id),name:clean(prop.name),bearing:prop.indicator||'',dist:Math.round(metres(lat,lon,y,x))};
-  }).filter(s=>s.code&&s.name&&!/Edinburgh Trams/i.test(s.name)&&Number.isFinite(s.dist)).sort((a,b)=>a.dist-b.dist).slice(0,8);
+ // Match the Route Hub's BusTimes stop URL and starting search area.
+ for(const radius of [.009,.015,.03]){
+  const result=await json('/stops.json?'+bounds(lat,lon,radius,radius/Math.max(.2,Math.cos(lat*Math.PI/180))));
+  const candidates=(result.features||[]).flatMap(f=>{
+   const xy=f.geometry?.coordinates,prop=f.properties||{};
+   if(!Array.isArray(xy)||xy.length<2||!xy.every(Number.isFinite))return [];
+   const [x,y]=xy,code=codeToken(String(prop.url||'').match(/\/stops\/([A-Za-z0-9]+)(?:[/?#]|$)/i)?.[1])||codeToken(prop.atco_code);
+   if(!code)return [];
+   return [{code,name:clean(prop.name)||code,bearing:prop.indicator||'',dist:Math.round(metres(lat,lon,y,x))}];
+  }).filter(s=>Number.isFinite(s.dist)&&s.dist<=radius*111320&&!/Edinburgh Trams/i.test(s.name)).sort((a,b)=>a.dist-b.dist);
+  const stops=[...new Map(candidates.map(s=>[s.code,s])).values()].sort((a,b)=>a.dist-b.dist).slice(0,8);
   if(stops.length)return stops;
  }
  throw Error('BusTimes returned no stops in this area');
@@ -339,8 +353,8 @@ function apply(row,name,code,coords){
 
 const transferKey='inspectorHubLiveBusAutofillV1';
 function validateTransfer(p,now=Date.now()){
- if(!p||p.version!==1||!Number.isFinite(p.created)||p.created>now+5000||now-p.created>600000||!routeOK(clean(p.service))||!clean(p.destination)||clean(p.destination).length>240||!clean(p.stopName)||clean(p.stopName).length>240||!stopCode(p.stopCode)||!Number.isFinite(minutesOf(p.scheduled))||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||''))return null;
- return {service:clean(p.service),destination:clean(p.destination)==='Destination not listed'?'':clean(p.destination),fleet:/^\d{3,6}$/.test(clean(p.fleet))?clean(p.fleet):'',scheduled:p.scheduled,date:p.date,delay:Number.isFinite(p.delay)&&now-p.created<120000?p.delay:null,name:clean(p.stopName),code:stopCode(p.stopCode),coords:Array.isArray(p.coords)&&p.coords.length===2&&p.coords.every(Number.isFinite)&&Math.abs(p.coords[0])<=180&&Math.abs(p.coords[1])<=90?p.coords:null,inspector:clean(p.inspector)};
+ if(!p||p.version!==1||!Number.isFinite(p.created)||p.created>now+5000||now-p.created>600000||!routeOK(clean(p.service))||!clean(p.destination)||clean(p.destination).length>240||!clean(p.stopName)||clean(p.stopName).length>240||!codeToken(p.stopCode)||!Number.isFinite(minutesOf(p.scheduled))||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||''))return null;
+ return {service:clean(p.service),destination:clean(p.destination)==='Destination not listed'?'':clean(p.destination),fleet:/^\d{3,6}$/.test(clean(p.fleet))?clean(p.fleet):'',scheduled:p.scheduled,date:p.date,delay:Number.isFinite(p.delay)&&now-p.created<120000?p.delay:null,name:clean(p.stopName),code:codeToken(p.stopCode),coords:Array.isArray(p.coords)&&p.coords.length===2&&p.coords.every(Number.isFinite)&&Math.abs(p.coords[0])<=180&&Math.abs(p.coords[1])<=90?p.coords:null,inspector:clean(p.inspector)};
 }
 function pendingTransfer(){try{return validateTransfer(JSON.parse(sessionStorage.getItem(transferKey)||'null'));}catch(e){return null;}}
 function dismissTransfer(){try{sessionStorage.removeItem(transferKey);}catch(e){}$('csBoardTransferNotice')?.remove();}
@@ -405,7 +419,7 @@ function init(){
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
  startTransferListener();
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v28';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v29';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
@@ -491,7 +505,7 @@ function init(){
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
  function selected(){
-  const boarding=$('csBoarding'),value=boarding?.value||'',code=stopCode(value)||(value&&value===boarding?.dataset.nextBusStopName?stopCode(boarding.dataset.stopCode):'');
+  const boarding=$('csBoarding'),value=boarding?.value||'',code=stopCode(value)||(value&&value===boarding?.dataset.nextBusStopName?codeToken(boarding.dataset.stopCode):'');
   return code?{code,name:clean(value.replace(/\s*\([^)]*\)\s*$/,''))}:null;
  }
  async function chooseStops(force=false){
@@ -500,12 +514,20 @@ function init(){
   const s=selected();
   busy=true;const token=++revision;$('csNextBusBtn').disabled=true;choices.replaceChildren();status('Finding stops…');
   try{
-   let stops;try{stops=await nearby(force);}catch(e){if(typeof window.inspectorFindNearbyStops!=='function')throw e;try{stops=await window.inspectorFindNearbyStops(force);if(!stops?.length)throw e;}catch(ignore){throw e;}}if(token!==revision)return;
-   const found=stops.filter(s=>stopCode(s.code)).slice(0,8);
-   if(s&&!found.some(x=>stopCode(x.code)===s.code))found.unshift({...s,dist:null});
+   let stops=[],liveError=null;
+   try{stops=await nearby(force);}catch(e){liveError=e;}
+   if(token!==revision)return;
+   let found=(stops||[]).filter(s=>codeToken(s.code)).slice(0,8);
+   // No usable online identifiers is also a failure: try the official local Scottish stop list.
+   if(!found.length&&typeof window.inspectorFindNearbyStops==='function'){
+    try{stops=await window.inspectorFindNearbyStops(force);found=(stops||[]).filter(s=>codeToken(s.code)).slice(0,8);}catch(e){if(!liveError)liveError=e;}
+   }
+   if(token!==revision)return;
+   if(s&&!found.some(x=>codeToken(x.code)===s.code))found.unshift({...s,dist:null});
+   if(!found.length&&liveError)throw liveError;
    if(!found.length)throw Error('No nearby stops with a code');
    status('Choose a stop');
-   for(const s of found)button(s.name+(s.dist!=null?' · '+s.dist+' m':''),()=>show(stopCode(s.code),s.name));
+   for(const s of found)button(s.name+(s.dist!=null?' · '+s.dist+' m':''),()=>show(codeToken(s.code),s.name));
   }catch(e){if(token!==revision)return;status('Stop lookup: '+(e.name==='AbortError'?'BusTimes request timed out':e.message||'Connection failed'));button('Retry GPS stop search',()=>chooseStops(true));button('Enter BusTimes stop code',()=>{const code=stopCode(prompt('Enter the ATCO stop code or BusTimes stop URL')||'');if(code)show(code,code);});if(s)button(s.name,()=>show(s.code,s.name));}
   finally{busy=false;$('csNextBusBtn').disabled=false;}
  }
