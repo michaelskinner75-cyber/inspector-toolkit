@@ -3,8 +3,8 @@
 const $=id=>document.getElementById(id);
 const clean=s=>String(s||'').replace(/\u00ad/g,'').replace(/\s+/g,' ').trim();
 const stopCode=s=>String(s||'').match(/(?:^|\/)(\d{3,4}[A-Z0-9]{5,9})(?=\/|[?#]|$)/i)?.[1]?.toUpperCase()||'';
-const fleetOf=s=>clean(s).match(/(?:^|\s)(\d{4,6})\s*[-–—]\s*[A-Z]{1,3}\d{1,4}\s*[A-Z]{1,3}\b/i)?.[1]||'';
-const routeOK=s=>/^[A-Z]{0,4}\d{1,4}[A-Z]{0,3}$/i.test(s)||/^[A-Z]{1,3}$/i.test(s);
+const fleetOf=s=>clean(s).match(/^(\d{3,6})\s*(?:[-–—]|$)/)?.[1]||clean(s).match(/(?:^|\s)(\d{4,6})\s*[-–—]\s*[A-Z]{1,3}\d{1,4}\s*[A-Z]{1,3}\b/i)?.[1]||'';
+const routeOK=s=>/^[A-Z0-9][A-Z0-9 /-]{0,19}$/i.test(s);
 async function get(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
  try{const r=await fetch(url,{...options,signal:controller.signal,credentials:'omit',cache:'no-store'});if(!r.ok)throw Error('BusTimes returned '+r.status);return await r.text();}finally{clearTimeout(timer);}
@@ -47,7 +47,7 @@ function matchJourney(detail,vehicle,code,now,date){
  const service=clean(vehicle.service?.line_name||detail.route_name||trip.service?.line_name);
  const destination=clean(detail.destination||vehicle.destination||trip.headsign);
  if(!routeOK(service)||!destination)return [];
- const fleet=fleetOf(vehicle.vehicle?.name)||clean(detail.vehicle?.fleet_code);
+ const fleet=clean(vehicle.vehicle?.fleet_code||detail.vehicle?.fleet_code)||fleetOf(vehicle.vehicle?.name);
  const out=[],minutes=60000;
  const journeyId=String(vehicle.journey_id||detail.id||'');
  const live=Array.isArray(detail.live)?detail.live.find(v=>String(v.journey_id)===journeyId):null;
@@ -110,7 +110,7 @@ function matchJourney(detail,vehicle,code,now,date){
   const hasProjection=Number.isFinite(projected)&&projected>=now-30000&&projected<=now+90*minutes;
   // A vehicle can be assigned to a future departure before it starts moving.
   // Keep that distinct from an overdue service: never infer lateness from assignment alone.
-  const futureAssigned=scheduled>=now+minutes&&scheduled<=now+90*minutes&&trip.times.filter(x=>codeOf(x)===code).length===1&&progress<=i;
+  const futureAssigned=scheduled>=now-30000&&scheduled<=now+90*minutes&&trip.times.filter(x=>codeOf(x)===code).length===1&&progress<=i;
   if(!freshPosition&&(overdue||!futureAssigned))continue;
   if(!approaching&&!hasPrediction&&!futureAssigned)continue;
   if(overdue&&(!approaching||!freshPosition))continue;
@@ -124,48 +124,105 @@ function matchJourney(detail,vehicle,code,now,date){
  }
  return out;
 }
+async function pages(path,max=3){
+ const out=[];let next=path;
+ for(let i=0;i<max&&next;i++){
+  const url=new URL(next,API);if(url.origin!==API)throw Error('Unexpected BusTimes source');
+  const data=await json(url.pathname+url.search);
+  if(Array.isArray(data))return {rows:out.concat(data),partial:false};
+  out.push(...(data.results||[]));next=data.next;
+ }
+ return {rows:out,partial:!!next};
+}
+async function batch(items,fn,n=5){
+ const out=[];for(let i=0;i<items.length;i+=n)out.push(...await Promise.allSettled(items.slice(i,i+n).map(fn)));return out;
+}
+function secondsOf(v){
+ const m=String(v??'').match(/^(?:(\d+)\s+)?(\d{1,3}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);
+ return m?+(m[1]||0)*86400+ +m[2]*3600+ +m[3]*60+ +(m[4]||0):NaN;
+}
+function stageOperator(o){
+ if(Array.isArray(o))return o.some(stageOperator);
+ return !!o&&(/\bstagecoach\b/i.test(clean(o.name||o))||['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS'].includes(clean(o.noc||o.id||o.code||o).toUpperCase()));
+}
+async function scheduledFallback(code,services,now,date){
+ const {time}=currentDateTime(),from=secondsOf(time),until=from+90*60;
+ const days=[{date,from,until:Math.min(until,86400),offset:0}];
+ if(until>=86400){const next=new Date(date+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);days.push({date:next.toISOString().slice(0,10),from:0,until:until-86400,offset:86400-from});}
+ // Stagecoach services first, but preserve other supported operators on the check-sheet board.
+ const chosen=[...services].sort((a,b)=>Number(stageOperator(b.operator))-Number(stageOperator(a.operator))).slice(0,20);
+ let partial=chosen.length<services.length;
+ const lists=await batch(days.flatMap(day=>chosen.map(service=>({day,service}))),async({day,service})=>{
+  const result=await pages('/api/trips/?'+new URLSearchParams({service:service.id,date:day.date}),3);
+  if(result.partial)partial=true;
+  return result.rows.filter(t=>t.id&&secondsOf(t.end)>=day.from&&secondsOf(t.start)<=day.until).map(t=>({id:t.id,day,service,start:secondsOf(t.start)}));
+ });
+ const seen=new Set(),jobs=[];
+ for(const r of lists){if(r.status!=='fulfilled'){partial=true;continue;}for(const j of r.value){const key=j.id+'|'+j.day.date;if(!seen.has(key)){seen.add(key);jobs.push(j);}}}
+ jobs.sort((a,b)=>Number(stageOperator(b.service.operator))-Number(stageOperator(a.service.operator))||a.day.offset-b.day.offset||a.start-b.start);
+ const limit=48;if(jobs.length>limit)partial=true;
+ const details=await batch(jobs.slice(0,limit),async j=>{
+  const trip=await json('/api/trips/'+encodeURIComponent(j.id)+'/');
+  const service=clean(trip.service?.line_name||j.service.line_name),destination=clean(trip.headsign||trip.destination);
+  if(!service||!destination)return [];
+  return (trip.times||[]).flatMap(t=>{
+   if(String(t.stop?.atco_code||'').toUpperCase()!==code||t.pick_up===false||['notstopping','cancelled','canceled','skipped'].includes(String(t.call_condition||'').toLowerCase()))return [];
+   const sec=secondsOf(t.aimed_departure_time||t.aimed_arrival_time);
+   if(!Number.isFinite(sec)||sec<j.day.from||sec>j.day.until)return [];
+   const scheduled=String(Math.floor(sec/3600)%24).padStart(2,'0')+':'+String(Math.floor(sec/60)%60).padStart(2,'0');
+   return [{service,destination,fleet:'',scheduled,expected:'',when:now+(j.day.offset+sec-j.day.from)*1000,lateLabel:'Scheduled only · no live tracking',delay:null,journeyId:'',tripId:String(j.id),date:j.day.date,scheduledOnly:true}];
+  });
+ });
+ const rows=[];for(const r of details){if(r.status==='fulfilled')rows.push(...r.value);else partial=true;}
+ return {rows,partial};
+}
 async function lookup(code){
+ code=code.toUpperCase();
  const stop=await json('/api/stops/'+encodeURIComponent(code)+'/');
  const name=clean(stop.long_name||stop.name||stop.common_name);
  const coords=stop.location;if(!Array.isArray(coords)||coords.length<2)throw Error('Stop has no map coordinates');
  const [lon,lat]=coords.map(Number);
  if(!Number.isFinite(lat)||!Number.isFinite(lon))throw Error('Stop coordinates unavailable');
- // Get live buses in the area directly from BusTimes, then verify the stop on each journey.
- const vehicles=await json('/vehicles.json?'+bounds(lat,lon,.12,.20));
+ // Resolve the real services calling at this stop before selecting vehicles.
+ // This works in East and West Scotland, and avoids identical route numbers elsewhere.
+ const [serviceResult,localResult]=await Promise.allSettled([pages('/api/services/?stops='+encodeURIComponent(code)),json('/vehicles.json?'+bounds(lat,lon,.12,.20))]);
+ const services=serviceResult.status==='fulfilled'?serviceResult.value.rows.filter(s=>/^\d+$/.test(String(s.id))):[];
+ const ids=[...new Set(services.map(s=>String(s.id)))], serviceIds=new Set(ids);
  const lineNames=new Set((stop.line_names||[]).map(x=>clean(x).toUpperCase()));
- const candidates=(Array.isArray(vehicles)?vehicles:[]).filter(v=>v.journey_id&&Array.isArray(v.coordinates)&&(!lineNames.size||!v.service?.line_name||lineNames.has(clean(v.service.line_name).toUpperCase())))
- .sort((a,b)=>metres(lat,lon,a.coordinates[1],a.coordinates[0])-metres(lat,lon,b.coordinates[1],b.coordinates[0]));
- const rows=[],now=Date.now(),{date}=currentDateTime(),checked=new Set();
- let detailFailures=0;
- async function checkVehicles(list,limit){
-  const unique=[...new Map(list.filter(v=>v?.journey_id&&Array.isArray(v.coordinates)&&!checked.has(String(v.journey_id))).map(v=>[String(v.journey_id),v])).values()].slice(0,limit);
-  unique.forEach(v=>checked.add(String(v.journey_id)));
-  for(let i=0;i<unique.length;i+=4){
-   const group=await Promise.allSettled(unique.slice(i,i+4).map(async v=>matchJourney(await json('/api/vehiclejourneys/'+encodeURIComponent(v.journey_id)+'/details/'),v,code,now,date)));
-   for(const result of group){if(result.status==='fulfilled')rows.push(...result.value);else detailFailures++;}
-  }
+ const now=Date.now(),{date}=currentDateTime(),checked=new Set(),rows=[];
+ let partial=serviceResult.status==='rejected'||serviceResult.value?.partial===true;
+ const chunks=[];for(let i=0;i<Math.min(ids.length,72);i+=18)chunks.push(ids.slice(i,i+18));
+ if(ids.length>72)partial=true;
+ const requests=await Promise.allSettled(chunks.map(group=>json('/vehicles.json?service='+group.join(','))));
+ const targeted=[];for(const result of requests){if(result.status==='fulfilled'&&Array.isArray(result.value))targeted.push(...result.value);else partial=true;}
+ const local=localResult.status==='fulfilled'&&Array.isArray(localResult.value)?localResult.value:[];
+ if(localResult.status==='rejected'&&!targeted.length)partial=true;
+ const eligible=v=>v?.journey_id&&(Array.isArray(v.coordinates)||v.service?.id&&serviceIds.has(String(v.service.id)));
+ const nextStop=v=>String(v.progress?.next_stop?.atco_code||v.progress?.next_stop||v.stops?.[1]?.atco_code||v.stops?.[1]||'').toUpperCase();
+ const distance=v=>Array.isArray(v.coordinates)?metres(lat,lon,v.coordinates[1],v.coordinates[0]):Infinity;
+ const candidates=[...new Map([...targeted,...local.filter(v=>serviceIds.has(String(v.service?.id))||!v.service?.id&&(!lineNames.size||!v.service?.line_name||lineNames.has(clean(v.service.line_name).toUpperCase()))||!ids.length&&(!lineNames.size||lineNames.has(clean(v.service?.line_name).toUpperCase())))].filter(eligible).map(v=>[String(v.journey_id),v])).values()]
+  .sort((a,b)=>Number(nextStop(b)===code)-Number(nextStop(a)===code)||distance(a)-distance(b));
+ // Prioritize vehicles actually approaching the stop; avoid the old 16-vehicle cap.
+ async function checkVehicles(list){
+  const chosen=list.filter(v=>!checked.has(String(v.journey_id)));
+  chosen.forEach(v=>checked.add(String(v.journey_id)));
+  const results=await batch(chosen,async v=>{
+   const detail=await json('/api/vehiclejourneys/'+encodeURIComponent(v.journey_id)+'/details/');
+   return matchJourney(detail,v,code,now,date).map(r=>({...r,tripId:String(detail.trip_id||detail.trip?.id||'')}));
+  });
+  for(const r of results){if(r.status==='fulfilled')rows.push(...r.value);else partial=true;}
  }
- await checkVehicles(candidates,16);
- // If no local match, ask BusTimes for vehicles by the actual services serving this stop.
- // This finds assigned journeys outside the original location box and avoids line-name collisions.
- let fallbackFailed=false;
- if(!rows.some(r=>!r.passed)||!rows.some(r=>r.passed)){
-  try{
-   const services=await json('/api/services/?stops='+encodeURIComponent(code));
-   const ids=(Array.isArray(services)?services:services.results||[]).map(s=>String(s.id||'')).filter(id=>/^\d+$/.test(id)).slice(0,16);
-   if(ids.length){
-    const extra=await json('/vehicles.json?service='+ids.join(','));
-    const ordered=(Array.isArray(extra)?extra:[]).filter(v=>Array.isArray(v.coordinates)).sort((a,b)=>metres(lat,lon,a.coordinates[1],a.coordinates[0])-metres(lat,lon,b.coordinates[1],b.coordinates[0]));
-    await checkVehicles(ordered,16);
-   }
-  }catch(e){fallbackFailed=true;}
+ await checkVehicles(candidates.slice(0,20));
+ if(!rows.some(r=>!r.passed))await checkVehicles(candidates.slice(20,44));
+ if(candidates.length>checked.size)partial=true;
+ // Scheduled-only rows are a fallback, never masquerade as tracked buses or inferred lateness.
+ if(!rows.some(r=>!r.passed)&&services.length){
+  try{const schedule=await scheduledFallback(code,services,now,date);partial=partial||schedule.partial;rows.push(...schedule.rows.filter(s=>!rows.some(r=>r.date===s.date&&r.tripId&&r.tripId===s.tripId&&r.scheduled===s.scheduled)));}catch(e){partial=true;}
  }
- const recent=rows.filter(r=>r.passed).sort((a,b)=>b.when-a.when).slice(0,1);const upcoming=rows.filter(r=>!r.passed).sort((a,b)=>a.when-b.when);rows.splice(0,rows.length,...recent,...upcoming);
- if(!rows.length){
-  const error=Error(detailFailures||fallbackFailed?'Some BusTimes live data could not be checked.':'No verified tracked journeys returned for this stop.');
-  error.noVerifiedRows=true;throw error;
- }
- return {name,rows,coords:[lon,lat],source:'BusTimes live tracked journeys'};
+ const recent=rows.filter(r=>r.passed).sort((a,b)=>b.when-a.when).slice(0,1);
+ const upcoming=rows.filter(r=>!r.passed).sort((a,b)=>a.when-b.when);
+ if(!recent.length&&!upcoming.length){const error=Error(partial?'Some BusTimes data could not be checked.':'No verified live or scheduled departures found for this stop.');error.noVerifiedRows=true;throw error;}
+ return {name,rows:[...recent,...upcoming],coords:[lon,lat],partial,source:'BusTimes'};
 }
 function field(id,value){
  const el=$(id);if(!el)return;el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
@@ -348,7 +405,7 @@ function init(){
  document.addEventListener('focusout',e=>{if(['csTimeOn','csScheduledTime'].includes(e.target.id))updateReliability();});
  box.dataset.bound='1';
  startTransferListener();
- const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v27';
+ const version=$('csNextBusBuild');if(version)version.textContent='Bus tools v28';
  const style=document.createElement('style');style.id='csNextBusCss';
  style.textContent='#csNextBusTools{padding:7px 0 3px;display:grid;gap:5px}#csNextBusTools button{width:100%;min-height:42px;border-radius:9px;border:1px solid #416783;background:#17324b;color:white;font-weight:800;padding:8px;cursor:pointer}#csNextBusTools #csNextBusBtn{background:#eea83e;color:#07131e;border-color:#eea83e}#csNextBusTools button:disabled{opacity:.6}#csNextBusStatus{font-size:12px;color:#c5d2dc;line-height:1.35}#csNextBusChoices{display:grid;gap:5px}#csNextBusTools input,#csNextBusTools textarea{width:100%;box-sizing:border-box;background:#0a1b2a;border:1px solid #416783;border-radius:8px;padding:8px;color:white;margin:5px 0;font:inherit}#checksheet #csLiveMap[open]{max-height:68vh;max-height:68dvh;overflow:auto}';
  style.textContent+='#csNextBusTools .csDepartureHeader{padding:8px 2px}#csNextBusTools .csDepartureHeader strong{font-size:16px;display:block}#csNextBusTools .csDepartureMeta{font-size:12px;color:#c5d2dc;line-height:1.4;margin:4px 0}#csNextBusTools .csDepartureActions{display:flex;gap:6px}#csNextBusTools .csDepartureActions button{flex:1;min-width:0;font-size:12px}#csNextBusTools .csDepartureScroll{max-height:52vh;overflow:auto;border:1px solid #416783;border-radius:9px}#csNextBusTools .csDepartureTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}#csNextBusTools .csDepartureTable th{position:sticky;top:0;z-index:1;background:#17324b;color:#c5d2dc;font-size:10px;text-align:left;padding:8px 4px}#csNextBusTools .csDepartureTable th:first-child{width:16%}#csNextBusTools .csDepartureTable th:nth-child(2){width:40%}#csNextBusTools .csDepartureTable th:nth-child(3),#csNextBusTools .csDepartureTable th:nth-child(4){width:22%}#csNextBusTools .csDepartureTable td{padding:8px 4px;border-bottom:1px solid #31536d;vertical-align:middle;overflow-wrap:anywhere;color:#fff}#csNextBusTools .csDepartureTable tr{cursor:pointer}#csNextBusTools .csDepartureTable td small{display:block;color:#c5d2dc;font-size:11px;margin-top:3px}#csNextBusTools .csDepartureTable td:last-child{color:#a6d0ff;font-weight:700}#csNextBusTools .csDeparturePick{padding:6px 2px;min-height:38px;color:#eea83e;background:transparent;border:0;font-size:16px}#csNextBusTools .csDepartureSelected td{background:#235442}#csNextBusTools .csDepartureSelected td:first-child{box-shadow:inset 4px 0 #7bd9a4}';
@@ -389,7 +446,7 @@ function init(){
   choices.replaceChildren();
   const header=document.createElement('div');header.className='csDepartureHeader';
   const title=document.createElement('strong');title.textContent=data.name;header.appendChild(title);
-  const meta=document.createElement('div');meta.className='csDepartureMeta';meta.textContent='Tracked buses'+(data.updated?' · '+data.updated:'');header.appendChild(meta);
+  const meta=document.createElement('div');meta.className='csDepartureMeta';meta.textContent=(data.rows.some(r=>r.scheduledOnly)?'Live buses / scheduled fallback':'Tracked buses')+(data.updated?' · '+data.updated:'')+(data.partial?' · some departures may be missing':'');header.appendChild(meta);
   choices.appendChild(header);
   const actions=document.createElement('div');actions.className='csDepartureActions';choices.appendChild(actions);
   if(code){
