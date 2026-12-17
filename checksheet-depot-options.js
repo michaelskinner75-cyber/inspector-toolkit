@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 // Update even when the existing depot dropdown was created by an older script.
-const EXTRA_DEPOTS=['Ardrossan','Ayr','Kilmarnock'];
+const EXTRA_DEPOTS=['Ardrossan','Ayr','Kilmarnock','Arran','Charles Street','Cumbernauld','Dumfries','Stranraer'];
 function ensureDepots(){
  const select=document.getElementById('csDepot');
  if(!select||select.tagName!=='SELECT')return false;

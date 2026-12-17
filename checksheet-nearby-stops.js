@@ -39,8 +39,10 @@ async function findBundledStops(lat,lon){
  if(lat<54||lat>59||lon< -8||lon>0)return [];
  // Use the downloaded West Scotland stop catalogue west of the central belt;
  // retain the original East Scotland local catalogue for eastern positions.
- const useWest=lon< -3.75&&lat>=54.5&&lat<=56.5&&typeof window.inspectorWestBusStops==='function';
- const records=useWest?await window.inspectorWestBusStops():await loadBundledStops(),nearby=[];
+ const useWest=typeof window.inspectorWestBusStops==='function'&&($('csServiceRegion')?.value==='west'||(lon< -3.1&&lat>=54.5&&lat<=56.6));
+ const results=await Promise.allSettled(useWest?[window.inspectorWestBusStops(),loadBundledStops()]:[loadBundledStops()]);
+ const records=[...new Map(results.flatMap(r=>r.status==='fulfilled'?r.value:[]).map(r=>[r[2],r])).values()],nearby=[];
+ if(!records.length)throw Error('Scottish stop data unavailable');
  const radius=3500,cos=Math.cos(lat*Math.PI/180),unitLat=111195,unitLon=111195*cos;
  for(const item of records){
   const y=(item[0]-lat)*unitLat;

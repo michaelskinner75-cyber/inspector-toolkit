@@ -1,7 +1,7 @@
 /* Automatically select the check sheet service region from its depot. */
 (function(){
 'use strict';
-const WEST_DEPOTS=new Set(['ayr','ardrossan','kilmarnock','arran','charles street']);
+const WEST_DEPOTS=new Set(['ayr','ardrossan','kilmarnock','arran','isle of arran','charles street','cumbernauld','dumfries','stranraer']);
 const $=id=>document.getElementById(id);
 function sync(){
  const depot=$('csDepot'),region=$('csServiceRegion');

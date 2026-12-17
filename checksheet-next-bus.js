@@ -143,7 +143,7 @@ function secondsOf(v){
 }
 function stageOperator(o){
  if(Array.isArray(o))return o.some(stageOperator);
- return !!o&&(/\bstagecoach\b/i.test(clean(o.name||o))||['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS'].includes(clean(o.noc||o.id||o.code||o).toUpperCase()));
+ return !!o&&(/\b(?:stagecoach|western buses)\b/i.test(clean(o.name||o))||['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS','SWB'].includes(clean(o.noc||o.id||o.code||o).toUpperCase()));
 }
 async function scheduledFallback(code,services,now,date){
  const {time}=currentDateTime(),from=secondsOf(time),until=from+90*60;

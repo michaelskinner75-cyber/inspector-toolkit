@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const WEST=new Set(['ayr','ardrossan','kilmarnock','arran','charles street']);
+const WEST=new Set(['ayr','ardrossan','kilmarnock','arran','isle of arran','charles street','cumbernauld','dumfries','stranraer']);
 function syncRegion(){
  const depot=$('csDepot'),region=$('csServiceRegion');
  if(!depot||!region)return;

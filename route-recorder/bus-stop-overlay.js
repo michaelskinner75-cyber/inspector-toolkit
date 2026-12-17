@@ -3,8 +3,8 @@
 const el=id=>document.getElementById(id);
 const API='https://bustimes.org';
 const cache=new Map();
-const stagecoachCodes=new Set(['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS']);
-function stage(o){return Array.isArray(o)?o.length>0&&o.every(stage):!!o&&(stagecoachCodes.has(String(o.noc||o.id||o.code||o).trim().toUpperCase())||/\bstagecoach\b/i.test(String(o.name||o)));}
+const stagecoachCodes=new Set(['SSTY','SCPE','SSPH','SCFI','SCGS','STGS','STWS','SWB']);
+function stage(o){return Array.isArray(o)?o.length>0&&o.every(stage):!!o&&(stagecoachCodes.has(String(o.noc||o.id||o.code||o).trim().toUpperCase())||/\b(?:stagecoach|western buses)\b/i.test(String(o.name||o)));}
 const tidy=v=>String(v??'').replace(/\s+/g,' ').trim();
 const dist=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
 const local=ms=>Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));
