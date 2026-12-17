@@ -223,15 +223,26 @@ function syncTool(){
 }
 
 
-window.inspectorRouteHubChecks=async function(range='30',center=null,radius=3000){
+function routeHubCheckBounds(range,custom,today){
+ range=String(range);
+ if(!['1','7','30','90','all','custom'].includes(range))throw Error('Invalid range');
+ if(range==='all')return {min:null,max:today};
+ if(range==='custom'){
+  const valid=key=>{if(typeof key!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(key))return false;const d=new Date(key+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===key;};
+  if(!valid(custom?.from)||!valid(custom?.to)||custom.from>custom.to||custom.to>today)throw Error('Invalid custom date range');
+  return {min:custom.from,max:custom.to};
+ }
+ const start=new Date(today+'T12:00:00Z');start.setUTCDate(start.getUTCDate()-Number(range)+1);
+ return {min:start.toISOString().slice(0,10),max:today};
+}
+window.inspectorRouteHubChecks=async function(range='30',center=null,radius=3000,custom=null){
  if(!allowed())throw Error('Checks map is restricted to Michael.');
- if(!['1','7','30','all'].includes(String(range)))throw Error('Invalid range');
- const catalogue=await loadCatalogue();if(!allowed())throw Error('Session expired');
  const today=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).split('/').reverse().join('-');
- const start=new Date(today);if(range!=='all')start.setUTCDate(start.getUTCDate()-Number(range)+1);
- const min=start.toISOString().slice(0,10),groups=new Map();let unmapped=0;
+ const {min,max}=routeHubCheckBounds(range,custom,today);
+ const catalogue=await loadCatalogue();if(!allowed())throw Error('Session expired');
+ const groups=new Map();let unmapped=0;
  for(const record of window.inspectorCheckMapRecords()){
-  if(record.date>today||range!=='all'&&record.date<min)continue;
+  if(record.date>max||min&&record.date<min)continue;
   const inspection=record.kind==='inspection',location=String(record.raw[inspection?8:3]??'').trim(),point=pointFor(location,catalogue);
   if(!point){unmapped++;continue;}
   const p=[point[1],point[0]];
