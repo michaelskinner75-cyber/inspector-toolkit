@@ -1,4 +1,4 @@
-"""Refresh the all-operator park-and-ride timetable cache from BusTimes."""
+"""Refresh the all-operator station timetable cache from BusTimes."""
 import datetime as dt
 import json
 from pathlib import Path
@@ -9,7 +9,10 @@ from zoneinfo import ZoneInfo
 
 LONDON = ZoneInfo("Europe/London")
 CODES = ["6500D1701", "6500D1702", "6500D1703", "6500D1704", "6500D1705", "6500D1706",
-         "6500D1064", "6500D1707", "6500D1708", "6500D1709"]
+         "6500D1064", "6500D1707", "6500D1708", "6500D1709",
+         # Kirkcaldy: current passenger departure stances 1–13 (not the Arrival Bay).
+         "6500K1301", "6500K1302", "6500K1303", "6500K1304", "6500K1305", "6500K1306", "6500K1307",
+         "6500K1308", "6500K1309", "6500K1310", "6500K1311", "6500K1312", "6500K1313"]
 LIMIT = 300
 OUTPUT = Path("park-ride-departures/timetable.json")
 
