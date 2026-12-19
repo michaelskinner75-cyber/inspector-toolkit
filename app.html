@@ -32,6 +32,20 @@
 #homeQuickPanels:empty{display:none}
 @media(min-width:600px){#homeQuickTools>button,#homeQuickTools>#icTile{font-size:14px!important}}
 #checksheet #csBoardingSearchStatus{display:none!important}
+
+/* Home-only Christmas trim. No assets, animations or changes to report styles. */
+#hubFestiveTrim{display:none}
+@media screen{
+  #home.active #hubFestiveTrim:not([hidden]){
+    display:flex;align-items:center;justify-content:center;gap:9px;
+    box-sizing:border-box;margin:7px 0 0;padding:3px 8px;
+    border-top:1px solid #42765d;color:#f6edd2;
+    background:linear-gradient(90deg,#18334400,#173e33 47%,#18334400);
+    font-size:12px;line-height:1.4;font-weight:700;text-align:center;
+    pointer-events:none;
+  }
+  #hubFestiveTrim svg{display:block;flex:0 0 35px;width:35px;height:12px}
+}
 </style>
 </head>
 <body>
@@ -72,6 +86,7 @@
         </div>
         <div class="ledShell"><div id="homeClock" class="ledBar"></div></div>
         <div class="status" id="syncStatus">Cloud ready.</div>
+        <div id="hubFestiveTrim" hidden><svg viewBox="0 0 35 12" fill="none" aria-hidden="true" focusable="false"><path d="M1 9q12 1 26-7M8 9 4 6m10 2-4-5m10 3-3-4m-5 7 5 2m2-4 6 2m-1-4 6 1" stroke="#78bf95" stroke-width="1.15" stroke-linecap="round"/><circle cx="30" cy="6" r="1.65" fill="#f38682"/><circle cx="27" cy="9" r="1.15" fill="#eed28c"/></svg><span>Merry Christmas</span><svg style="transform:scaleX(-1)" viewBox="0 0 35 12" fill="none" aria-hidden="true" focusable="false"><path d="M1 9q12 1 26-7M8 9 4 6m10 2-4-5m10 3-3-4m-5 7 5 2m2-4 6 2m-1-4 6 1" stroke="#78bf95" stroke-width="1.15" stroke-linecap="round"/><circle cx="30" cy="6" r="1.65" fill="#f38682"/><circle cx="27" cy="9" r="1.15" fill="#eed28c"/></svg></div>
       </div>
       <div id="homeQuickTools" aria-label="Quick access tools">
         <button type="button" id="homeQuickUpdates" aria-controls="importantUpdatesBar" aria-expanded="false" hidden>📢 Important Updates</button>
@@ -237,5 +252,26 @@
 (function(){const s=document.createElement('script');s.src='checksheet-next-bus.js?v=20261217-routehub-stops-29&reload='+Date.now();s.onerror=()=>{const b=document.getElementById('csNextBusBuild');if(b)b.textContent='Bus tools failed to load';};document.body.appendChild(s);})();
 </script>
 <script src="home-quick-tools.js?v=20261208-compact-home-7"></script>
-<script>document.getElementById('csNSA').addEventListener('change',function(){if(this.value==='Timing Check Only'){const f=document.getElementById('csNSAFault');f.value='N/A';f.dispatchEvent(new Event('change',{bubbles:true}));}});</script></body>
+<script>document.getElementById('csNSA').addEventListener('change',function(){if(this.value==='Timing Check Only'){const f=document.getElementById('csNSAFault');f.value='N/A';f.dispatchEvent(new Event('change',{bubbles:true}));}});</script>
+<script>
+(() => {
+ const decoration = document.getElementById('hubFestiveTrim');
+ if (!decoration) return;
+ // The UK is on GMT for these dates; remove the trim after Boxing Day.
+ const starts = Date.UTC(2026, 11, 19), ends = Date.UTC(2026, 11, 27);
+ let expiry;
+ function updateDecoration() {
+   clearTimeout(expiry);
+   const now = Date.now();
+   decoration.hidden = now < starts || now >= ends;
+   if (!decoration.hidden) expiry = setTimeout(updateDecoration, Math.max(1, ends - now));
+ }
+ updateDecoration();
+ window.addEventListener('pageshow', updateDecoration);
+ document.addEventListener('visibilitychange', () => {
+   if (!document.hidden) updateDecoration();
+ });
+})();
+</script>
+</body>
 </html>
